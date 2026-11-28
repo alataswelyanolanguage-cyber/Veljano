@@ -6,8 +6,8 @@ from dictionary import DICTIONARY
 
 app = Flask(__name__)
 
-FUZZY_CUTOFF = 0.6    # порог для автозамены: 1.0 — только точные совпадения
-MAX_SUGGESTIONS = 1   # автоисправление берёт ОДНО лучшее совпадение
+FUZZY_CUTOFF = 0.6
+MAX_SUGGESTIONS = 1
 
 HTML = r"""
 <!DOCTYPE html>
@@ -35,102 +35,48 @@ HTML = r"""
     max-width: 480px;
     box-shadow: 0 20px 60px rgba(0,0,0,0.3);
   }
-  h1 {
-    font-size: 24px;
-    color: #333;
-    margin-bottom: 8px;
-    text-align: center;
-  }
-  .subtitle {
-    text-align: center;
-    color: #888;
-    font-size: 14px;
-    margin-bottom: 28px;
-  }
+  h1 { font-size: 24px; color: #333; margin-bottom: 8px; text-align: center; }
+  .subtitle { text-align: center; color: #888; font-size: 14px; margin-bottom: 28px; }
   label {
-    display: block;
-    font-size: 13px;
-    color: #555;
-    font-weight: 600;
-    margin-bottom: 8px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    display: block; font-size: 13px; color: #555; font-weight: 600;
+    margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;
   }
   input[type="text"] {
-    width: 100%;
-    padding: 14px 16px;
-    font-size: 16px;
-    border: 2px solid #e0e0e0;
-    border-radius: 12px;
-    outline: none;
+    width: 100%; padding: 14px 16px; font-size: 16px;
+    border: 2px solid #e0e0e0; border-radius: 12px; outline: none;
     transition: border-color 0.2s;
   }
-  input[type="text"]:focus {
-    border-color: #667eea;
-  }
+  input[type="text"]:focus { border-color: #667eea; }
   .btn-main {
-    width: 100%;
-    padding: 14px;
-    margin-top: 16px;
-    font-size: 16px;
-    font-weight: 600;
-    color: #fff;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    border: none;
-    border-radius: 12px;
-    cursor: pointer;
+    width: 100%; padding: 14px; margin-top: 16px; font-size: 16px; font-weight: 600;
+    color: #fff; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border: none; border-radius: 12px; cursor: pointer;
     transition: transform 0.1s, box-shadow 0.2s;
   }
   .btn-main:hover { box-shadow: 0 8px 20px rgba(102,126,234,0.4); }
   .btn-main:active { transform: scale(0.98); }
   .result {
-    margin-top: 24px;
-    padding: 20px;
-    background: #f7f8ff;
-    border-radius: 12px;
-    min-height: 80px;
-    display: none;
+    margin-top: 24px; padding: 20px; background: #f7f8ff;
+    border-radius: 12px; min-height: 80px; display: none;
   }
   .result.show { display: block; animation: fadeIn 0.3s; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(8px);} to { opacity: 1; transform: translateY(0);} }
   .translation {
-    font-size: 28px;
-    font-weight: 700;
-    color: #764ba2;
-    margin-bottom: 8px;
-    word-break: break-word;
+    font-size: 28px; font-weight: 700; color: #764ba2;
+    margin-bottom: 8px; word-break: break-word;
   }
-  .pronunciation {
-    font-size: 16px;
-    color: #888;
-    font-style: italic;
-  }
+  .pronunciation { font-size: 16px; color: #888; font-style: italic; }
   .reverse-tag {
-    display: inline-block;
-    margin-top: 10px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #667eea;
-    background: #eef0ff;
-    border-radius: 8px;
-    padding: 4px 10px;
+    display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 600;
+    color: #667eea; background: #eef0ff; border-radius: 8px; padding: 4px 10px;
   }
-  .correction {
-    margin-top: 12px;
-    font-size: 13px;
-    color: #555;
-  }
+  .correction { margin-top: 12px; font-size: 13px; color: #555; }
   .correction b { color: #764ba2; }
   .correction s { color: #aaa; }
-  .phrase-token { display: inline-block; margin: 0 8px 8px 0; }
+  .phrase-token { display: inline-block; margin: 0 8px 8px 0; vertical-align: top; }
   .phrase-unknown { color: #e53e3e; }
   .phrase-punct { color: #764ba2; }
-  .phrase-correction { color: #667eea; }
-  .error {
-    color: #e53e3e;
-    font-weight: 600;
-    text-align: center;
-  }
+  .error { color: #e53e3e; font-weight: 600; text-align: center; }
 </style>
 </head>
 <body>
@@ -177,25 +123,14 @@ HTML = r"""
     }
   }
 
-  function correctionNote(correctedFrom) {
-    if (!correctedFrom) return '';
-    return `<div class="correction"><s>${escapeHtml(correctedFrom)}</s> → переводим как <b>${escapeHtml(correctedTo)}</b></div>`;
-  }
-  let correctedTo = '';
-
-  function setCorrectionTo(v) { correctedTo = v || ''; }
-  function getCorrectionTo() { return correctedTo; }
-
   function tokenHtml(p) {
     if (p.punct) {
       return `<div class="phrase-token phrase-punct">${escapeHtml(p.token)}</div>`;
     }
     if (p.found) {
       const rev = p.reverse ? ' <span class="reverse-tag">обратный перевод</span>' : '';
-      const fix = p.corrected_from
-        ? ` <span class="phrase-correction" title="${escapeHtml(p.corrected_from)}">✎</span>` : '';
       return `<div class="phrase-token">
-        <span class="translation">${escapeHtml(p.translation)}</span>${fix}${rev}
+        <span class="translation">${escapeHtml(p.translation)}</span>${rev}
         <div class="pronunciation">[${escapeHtml(p.pronunciation)}]</div>
       </div>`;
     }
@@ -203,7 +138,6 @@ HTML = r"""
   }
 
   function render(data) {
-    // Одиночное слово
     if (data.mode === 'single') {
       if (!data.found) {
         return `<p class="error">Слово «${escapeHtml(data.word)}» пока нет в словаре 😔</p>`;
@@ -217,7 +151,6 @@ HTML = r"""
         ${rev}${fix}`;
     }
 
-    // Фраза
     if (data.mode === 'phrase') {
       const tokens = data.parts.map(tokenHtml).join('');
       const fixes = data.parts.filter(p => p.found && p.corrected_from)
@@ -248,56 +181,90 @@ def as_text(value):
     return str(value)
 
 
-# Индекс для обратного перевода: «вэльянское слово -> ключ словаря».
-REVERSE_INDEX = {}
+# ---------- Индексы (строятся один раз при старте) ----------
+
+# Нормализованный словарь: "как" -> ("Как", {...})
+# Теперь регистр ключей не важен — "Как дела" и "как дела" найдутся одинаково.
+NORM_DICT = {}
 for key, entry in DICTIONARY.items():
+    norm = " ".join(key.strip().lower().split())
+    if norm:
+        NORM_DICT[norm] = (key, entry)
+
+ALL_KEYS = list(NORM_DICT.keys())
+
+# Обратный индекс для одиночных слов: "ejs veljanto" -> "как дела"
+REVERSE_INDEX = {}
+for norm_key, (orig_key, entry) in NORM_DICT.items():
     t = as_text(entry.get("translation", "")).strip().lower()
     if t:
-        REVERSE_INDEX.setdefault(t, key)
+        REVERSE_INDEX.setdefault(t, orig_key)
 
-ALL_KEYS = list(DICTIONARY.keys())
 ALL_TRANSLATIONS = list(REVERSE_INDEX.keys())
 
+# Фразеологизмы: ключи словаря из нескольких слов
+PHRASE_INDEX = {}    # "как дела" -> оригинальный ключ
+REVERSE_PHRASE = {}  # "Èjs veljanto" -> оригинальный ключ
+for norm_key, (orig_key, entry) in NORM_DICT.items():
+    if " " in norm_key:
+        PHRASE_INDEX[norm_key] = orig_key
+        t = as_text(entry.get("translation", "")).strip().lower()
+        if t:
+            REVERSE_PHRASE.setdefault(t, orig_key)
+
+ALL_PHRASES = list(PHRASE_INDEX.keys())
+ALL_REVERSE_PHRASES = list(REVERSE_PHRASE.keys())
+
+
+# ---------- Поиск ----------
 
 def best_match(word):
     """Одно лучшее совпадение по ключам, затем по вэльянским словам."""
     m = get_close_matches(word, ALL_KEYS, n=1, cutoff=FUZZY_CUTOFF)
     if m:
-        return m[0], False
+        return NORM_DICT[m[0]][0], False
     m = get_close_matches(word, ALL_TRANSLATIONS, n=1, cutoff=FUZZY_CUTOFF)
     if m:
         return REVERSE_INDEX[m[0]], True
     return None, False
 
 
-def single_entry(word):
-    """Ищет одно слово: точный ключ -> точный обратный перевод -> автозамена -> None.
+def best_phrase_match(phrase):
+    """Нечёткий поиск по фразам — на случай опечатки во фразеологизме."""
+    m = get_close_matches(phrase, ALL_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return PHRASE_INDEX[m[0]], False
+    m = get_close_matches(phrase, ALL_REVERSE_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return REVERSE_PHRASE[m[0]], True
+    return None, False
 
-    Возвращает dict и флаг exact (было ли совпадение точным)."""
-    entry = DICTIONARY.get(word)
-    if entry:
-        return {"found": True, "reverse": False, "corrected_from": None,
-                "translation": as_text(entry["translation"]),
-                "pronunciation": entry.get("pronunciation", "")}, True
+
+def entry_part(entry, reverse, corrected_from=None, corrected_to=None):
+    return {
+        "found": True,
+        "reverse": reverse,
+        "translation": as_text(entry["translation"]),
+        "pronunciation": entry.get("pronunciation", ""),
+        "corrected_from": corrected_from,
+        "corrected_to": corrected_to,
+    }
+
+
+def single_entry(word):
+    """Точное совпадение -> точный обратный перевод -> автозамена -> None."""
+    if word in NORM_DICT:
+        orig_key, entry = NORM_DICT[word]
+        return entry_part(entry, False), True
+
     if word in REVERSE_INDEX:
-        key = REVERSE_INDEX[word]
-        entry = DICTIONARY[key]
-        return {"found": True, "reverse": True, "corrected_from": None,
-                "translation": key,
-                "pronunciation": entry.get("pronunciation", "")}, True
+        orig_key = REVERSE_INDEX[word]
+        return entry_part(DICTIONARY[orig_key], True), True
 
     match, was_reverse = best_match(word)
     if match:
-        entry = DICTIONARY[match]
-        if was_reverse:
-            return {"found": True, "reverse": True,
-                    "corrected_from": word, "corrected_to": match,
-                    "translation": match,
-                    "pronunciation": entry.get("pronunciation", "")}, False
-        return {"found": True, "reverse": False,
-                "corrected_from": word, "corrected_to": match,
-                "translation": as_text(entry["translation"]),
-                "pronunciation": entry.get("pronunciation", "")}, False
+        return entry_part(DICTIONARY[match], was_reverse,
+                          corrected_from=word, corrected_to=match), False
     return None, False
 
 
@@ -309,26 +276,74 @@ def is_punct(token):
 
 
 def translate_phrase(word):
-    """Разбивает фразу на токены и собирает перевод, исправляя опечатки на лету."""
+    """Перевод фразы: сначала ищем самые длинные фразеологизмы,
+    потом переводим по словам, в крайнем случае исправляем всю фразу целиком."""
     tokens = TOKEN_RE.findall(word)
     parts = []
-    all_found = True
+    i = 0
 
-    for token in tokens:
-        if is_punct(token):
-            parts.append({"token": token, "found": True, "punct": True,
-                          "translation": token, "reverse": False,
-                          "corrected_from": None, "pronunciation": ""})
+    while i < len(tokens):
+        if is_punct(tokens[i]):
+            parts.append({"token": tokens[i], "found": True, "punct": True,
+                          "translation": tokens[i], "reverse": False,
+                          "corrected_from": None, "corrected_to": None,
+                          "pronunciation": ""})
+            i += 1
             continue
 
-        found, _ = single_entry(token.lower())
-        if found:
-            parts.append({"token": token, **found})
-        else:
-            all_found = False
-            parts.append({"token": token, "found": False, "punct": False,
-                          "corrected_from": None})
+        # Максимальная цепочка подряд идущих слов (пунктуация её разрывает)
+        run_end = i
+        while run_end < len(tokens) and not is_punct(tokens[run_end]):
+            run_end += 1
+        run = [t.lower() for t in tokens[i:run_end]]
 
+        # 1) Фразеологизм: пробуем самые длинные сочетания первыми
+        matched = False
+        for length in range(len(run), 1, -1):
+            cand = " ".join(run[:length])
+            if cand in PHRASE_INDEX:
+                orig_key = PHRASE_INDEX[cand]
+                parts.append({**entry_part(DICTIONARY[orig_key], False),
+                              "token": " ".join(tokens[i:i + length])})
+                matched = True
+                i += length
+                break
+            if cand in REVERSE_PHRASE:
+                orig_key = REVERSE_PHRASE[cand]
+                parts.append({**entry_part(DICTIONARY[orig_key], True),
+                              "token": " ".join(tokens[i:i + length])})
+                matched = True
+                i += length
+                break
+        if matched:
+            continue
+
+        # 2) Перевод по одному слову (с автозаменой опечаток)
+        found_any = False
+        for k, w in enumerate(run):
+            found, _ = single_entry(w)
+            if found:
+                parts.append({"token": tokens[i + k], **found})
+                found_any = True
+            else:
+                parts.append({"token": tokens[i + k], "found": False,
+                              "punct": False, "corrected_from": None,
+                              "corrected_to": None, "reverse": False,
+                              "translation": "", "pronunciation": ""})
+
+        # 3) Если ни одно слово не нашлось — пробуем всю фразу целиком с автозаменой
+        if not found_any and len(run) >= 2:
+            match, rev = best_phrase_match(" ".join(run))
+            if match:
+                del parts[-len(run):]
+                parts.append({**entry_part(DICTIONARY[match], rev,
+                                           corrected_from=" ".join(run),
+                                           corrected_to=match),
+                              "token": " ".join(tokens[i:run_end])})
+
+        i = run_end
+
+    all_found = all(p["found"] for p in parts)
     return {"found": all_found, "mode": "phrase", "parts": parts}
 
 
@@ -346,8 +361,8 @@ def translate():
     if not word:
         return jsonify({"found": False, "word": ""})
 
-    # Фраза — если есть хотя бы один пробел
-    if " " in word:
+    # Фраза — если после разбора больше одного токена (учитываем и пунктуацию)
+    if len(TOKEN_RE.findall(word)) > 1:
         return jsonify(translate_phrase(word))
 
     found, _ = single_entry(word)
