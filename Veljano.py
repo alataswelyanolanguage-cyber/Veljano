@@ -6,8 +6,8 @@ from dictionary import DICTIONARY
 
 app = Flask(__name__)
 
-FUZZY_CUTOFF = 0.6   # порог похожести: 1.0 — точное совпадение, меньше — свободнее
-MAX_SUGGESTIONS = 3
+FUZZY_CUTOFF = 0.6    # порог для автозамены: 1.0 — только точные совпадения
+MAX_SUGGESTIONS = 1   # автоисправление берёт ОДНО лучшее совпадение
 
 HTML = r"""
 <!DOCTYPE html>
@@ -115,20 +115,17 @@ HTML = r"""
     border-radius: 8px;
     padding: 4px 10px;
   }
+  .correction {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #555;
+  }
+  .correction b { color: #764ba2; }
+  .correction s { color: #aaa; }
   .phrase-token { display: inline-block; margin: 0 8px 8px 0; }
   .phrase-unknown { color: #e53e3e; }
   .phrase-punct { color: #764ba2; }
-  .suggestion {
-    margin-top: 14px;
-    font-size: 14px;
-    color: #555;
-  }
-  .suggestion b { color: #764ba2; }
-  .suggestion a {
-    color: #667eea;
-    cursor: pointer;
-    text-decoration: underline;
-  }
+  .phrase-correction { color: #667eea; }
   .error {
     color: #e53e3e;
     font-weight: 600;
@@ -180,11 +177,25 @@ HTML = r"""
     }
   }
 
+  function correctionNote(correctedFrom) {
+    if (!correctedFrom) return '';
+    return `<div class="correction"><s>${escapeHtml(correctedFrom)}</s> → переводим как <b>${escapeHtml(correctedTo)}</b></div>`;
+  }
+  let correctedTo = '';
+
+  function setCorrectionTo(v) { correctedTo = v || ''; }
+  function getCorrectionTo() { return correctedTo; }
+
   function tokenHtml(p) {
+    if (p.punct) {
+      return `<div class="phrase-token phrase-punct">${escapeHtml(p.token)}</div>`;
+    }
     if (p.found) {
       const rev = p.reverse ? ' <span class="reverse-tag">обратный перевод</span>' : '';
+      const fix = p.corrected_from
+        ? ` <span class="phrase-correction" title="${escapeHtml(p.corrected_from)}">✎</span>` : '';
       return `<div class="phrase-token">
-        <span class="translation">${escapeHtml(p.translation)}</span>${rev}
+        <span class="translation">${escapeHtml(p.translation)}</span>${fix}${rev}
         <div class="pronunciation">[${escapeHtml(p.pronunciation)}]</div>
       </div>`;
     }
@@ -192,47 +203,33 @@ HTML = r"""
   }
 
   function render(data) {
-    // Одиночное слово — точное совпадение
-    if (data.mode === 'single' && data.found) {
+    // Одиночное слово
+    if (data.mode === 'single') {
+      if (!data.found) {
+        return `<p class="error">Слово «${escapeHtml(data.word)}» пока нет в словаре 😔</p>`;
+      }
       const rev = data.reverse ? '<span class="reverse-tag">обратный перевод</span>' : '';
+      const fix = data.corrected_from
+        ? `<div class="correction"><s>${escapeHtml(data.corrected_from)}</s> → переводим как <b>${escapeHtml(data.corrected_to)}</b></div>` : '';
       return `
         <div class="translation">${escapeHtml(data.translation)}</div>
         <div class="pronunciation">[${escapeHtml(data.pronunciation)}]</div>
-        ${rev}`;
+        ${rev}${fix}`;
     }
 
     // Фраза
     if (data.mode === 'phrase') {
-      let html = data.parts.map(tokenHtml).join('');
-      if (data.found) return html;
+      const tokens = data.parts.map(tokenHtml).join('');
+      const fixes = data.parts.filter(p => p.found && p.corrected_from)
+        .map(p => `<div class="correction"><s>${escapeHtml(p.corrected_from)}</s> → <b>${escapeHtml(p.corrected_to)}</b></div>`)
+        .join('');
+      if (data.found) return tokens + fixes;
 
-      const sugg = Object.entries(data.suggestions || {})
-        .map(([token, list]) => {
-          const links = list.map(s =>
-            `<a onclick="applySuggestion('${escapeHtml(s).replace(/'/g, "\\'")}')">${escapeHtml(s)}</a>`
-          ).join(', ');
-          return `«${escapeHtml(token)}» — может быть: ${links}?`;
-        })
-        .join('<br>');
-
-      return html + `<div class="suggestion">Не знаю слов:<br>${sugg}</div>`;
+      return tokens +
+        `<div class="correction">Не знаю слов: ${data.parts.filter(p => !p.found && !p.punct).map(p => `«${escapeHtml(p.token)}»`).join(', ')}</div>`;
     }
 
-    // Одиночное слово — ничего не нашлось
-    let html = `<p class="error">Слово «${escapeHtml(data.word)}» пока нет в словаре 😔</p>`;
-    if (data.suggestions && data.suggestions.length) {
-      const links = data.suggestions.map(s =>
-        `<a onclick="applySuggestion('${escapeHtml(s).replace(/'/g, "\\'")}')">${escapeHtml(s)}</a>`
-      ).join(', ');
-      html += `<div class="suggestion">Может быть, вы имели в виду: <b>${links}</b>?</div>`;
-    }
-    return html;
-  }
-
-  function applySuggestion(word) {
-    const input = document.getElementById('word');
-    input.value = word;
-    doTranslate();
+    return '<p class="error">Что-то пошло не так</p>';
   }
 
   document.getElementById('word').addEventListener('keypress', function(e) {
@@ -252,7 +249,6 @@ def as_text(value):
 
 
 # Индекс для обратного перевода: «вэльянское слово -> ключ словаря».
-# Собирается один раз при старте, а не на каждый запрос.
 REVERSE_INDEX = {}
 for key, entry in DICTIONARY.items():
     t = as_text(entry.get("translation", "")).strip().lower()
@@ -263,30 +259,46 @@ ALL_KEYS = list(DICTIONARY.keys())
 ALL_TRANSLATIONS = list(REVERSE_INDEX.keys())
 
 
-def fuzzy_source(word):
-    """Похожие ключи словаря (русский/английский/китайский)."""
-    return get_close_matches(word, ALL_KEYS, n=MAX_SUGGESTIONS, cutoff=FUZZY_CUTOFF)
-
-
-def fuzzy_reverse(word):
-    """Похожие вэльянские переводы — если ввод похож на вэльянское слово."""
-    return get_close_matches(word, ALL_TRANSLATIONS, n=MAX_SUGGESTIONS, cutoff=FUZZY_CUTOFF)
+def best_match(word):
+    """Одно лучшее совпадение по ключам, затем по вэльянским словам."""
+    m = get_close_matches(word, ALL_KEYS, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return m[0], False
+    m = get_close_matches(word, ALL_TRANSLATIONS, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return REVERSE_INDEX[m[0]], True
+    return None, False
 
 
 def single_entry(word):
-    """Ищет одно слово: точный ключ -> точный обратный перевод -> None."""
+    """Ищет одно слово: точный ключ -> точный обратный перевод -> автозамена -> None.
+
+    Возвращает dict и флаг exact (было ли совпадение точным)."""
     entry = DICTIONARY.get(word)
     if entry:
-        return {"found": True, "reverse": False,
+        return {"found": True, "reverse": False, "corrected_from": None,
                 "translation": as_text(entry["translation"]),
-                "pronunciation": entry.get("pronunciation", "")}
+                "pronunciation": entry.get("pronunciation", "")}, True
     if word in REVERSE_INDEX:
         key = REVERSE_INDEX[word]
         entry = DICTIONARY[key]
-        return {"found": True, "reverse": True,
+        return {"found": True, "reverse": True, "corrected_from": None,
                 "translation": key,
-                "pronunciation": entry.get("pronunciation", "")}
-    return None
+                "pronunciation": entry.get("pronunciation", "")}, True
+
+    match, was_reverse = best_match(word)
+    if match:
+        entry = DICTIONARY[match]
+        if was_reverse:
+            return {"found": True, "reverse": True,
+                    "corrected_from": word, "corrected_to": match,
+                    "translation": match,
+                    "pronunciation": entry.get("pronunciation", "")}, False
+        return {"found": True, "reverse": False,
+                "corrected_from": word, "corrected_to": match,
+                "translation": as_text(entry["translation"]),
+                "pronunciation": entry.get("pronunciation", "")}, False
+    return None, False
 
 
 TOKEN_RE = re.compile(r"[\w'’\-]+|[^\w\s]", re.UNICODE)
@@ -297,32 +309,27 @@ def is_punct(token):
 
 
 def translate_phrase(word):
-    """Разбивает фразу на токены и собирает перевод."""
+    """Разбивает фразу на токены и собирает перевод, исправляя опечатки на лету."""
     tokens = TOKEN_RE.findall(word)
-    parts, suggestions, all_found = [], {}, True
+    parts = []
+    all_found = True
 
     for token in tokens:
         if is_punct(token):
-            # пунктуацию переносим как есть, помечая, чтобы не съела красным
             parts.append({"token": token, "found": True, "punct": True,
                           "translation": token, "reverse": False,
-                          "pronunciation": ""})
+                          "corrected_from": None, "pronunciation": ""})
             continue
 
-        found = single_entry(token.lower())
+        found, _ = single_entry(token.lower())
         if found:
             parts.append({"token": token, **found})
         else:
             all_found = False
-            parts.append({"token": token, "found": False})
-            # нечёткие подсказки: и по исходникам, и по вэльянским словам
-            sugg = fuzzy_source(token.lower()) or \
-                   [REVERSE_INDEX[t] for t in fuzzy_reverse(token.lower())]
-            if sugg:
-                suggestions[token] = list(dict.fromkeys(sugg))[:MAX_SUGGESTIONS]
+            parts.append({"token": token, "found": False, "punct": False,
+                          "corrected_from": None})
 
-    return {"found": all_found, "mode": "phrase",
-            "parts": parts, "suggestions": suggestions}
+    return {"found": all_found, "mode": "phrase", "parts": parts}
 
 
 @app.route("/")
@@ -343,19 +350,14 @@ def translate():
     if " " in word:
         return jsonify(translate_phrase(word))
 
-    found = single_entry(word)
+    found, _ = single_entry(word)
     if found:
         return jsonify({"mode": "single", **found})
 
-    suggestions = fuzzy_source(word)
-    if not suggestions:
-        suggestions = [REVERSE_INDEX[t] for t in fuzzy_reverse(word)]
-
-    return jsonify({"found": False, "mode": "single",
-                    "word": word, "suggestions": suggestions})
+    return jsonify({"found": False, "mode": "single", "word": word})
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
-         
+ 
