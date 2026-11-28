@@ -16,7 +16,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v6.2 Ultimate)</title>
+<title>Нейро-переводчик Veljano AI (v6.3 Ultimate)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -35,7 +35,7 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Переводчик v6.2</h2>
+    <h2 style="margin-top:0; color:#333;">Переводчик v6.3</h2>
     <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
@@ -115,33 +115,45 @@ def parse_corpus_lines(text):
             blocks.append({"ru": ru_lines, "vel": vel_lines})
     return blocks
 
-# ─────────────────────────── УМНОЕ ВЫРАВНИВАНИЕ (ПУНКТ 5) ───────────────────────────
+# ─────────────────────────── УМНОЕ ВЫРАВНИВАНИЕ (ПО ИНДЕКСАМ) ───────────────────────────
 def smart_align_lines(r_words, v_words):
     """
-    Выравнивает слова в строках разной длины, используя частотность слов (якоря).
+    Выравнивает слова в строках разной длины, используя позиции (индексы) повторяющихся слов.
     """
     r_counts = Counter(r_words)
     v_counts = Counter(v_words)
     
-    # Ищем "якоря" - слова, которые встречаются разное количество раз
+    # Ищем повторяющиеся слова в вэльянском тексте
     for vw, count in v_counts.items():
         if count > 1:
-            # Проверяем, есть ли эквивалент в русском (хотя бы 1 раз)
+            # Ищем кандидата в русском тексте (который встречается 1 раз)
             for rw, r_count in r_counts.items():
-                if r_count == 1 and count == 2:
-                    # Мы нашли якорь (например, Ïj встречается 2 раза, а 'я' - 1)
-                    # Ищем, куда вставить дубликат в русском тексте
-                    
+                if r_count == 1:
                     v_indices = [i for i, w in enumerate(v_words) if w == vw]
-                    r_index = r_words.index(rw)
+                    r_indices = [i for i, w in enumerate(r_words) if w == rw]
                     
-                    # Если первое вхождение вэльянского слова совпадает с русским
-                    if v_indices[0] == r_index:
-                        # Вставляем дубликат сразу после r_index, чтобы сдвинуть слова
-                        r_words.insert(v_indices[1], rw)
-                        return r_words # Возвращаем выровненный русский список
+                    if not r_indices: continue
+                    r_idx = r_indices[0]
+                    
+                    # Если позиции первых вхождений совпадают (например, 3 = 3)
+                    if v_indices[0] == r_idx:
+                        # Делаем копию русского списка, чтобы не ломать оригинал
+                        aligned_r = list(r_words)
                         
-    return r_words
+                        # Вставляем дубликаты русского слова на места вторых, третьих вхождений
+                        # (с учетом сдвига индексов при вставке)
+                        shift = 0
+                        for v_idx in v_indices[1:]:
+                            insert_pos = v_idx + shift
+                            if insert_pos <= len(aligned_r):
+                                aligned_r.insert(insert_pos, rw)
+                                shift += 1
+                                
+                        # Проверяем, совпали ли длины после вставки
+                        if len(aligned_r) == len(v_words):
+                            return aligned_r
+                            
+    return r_words # Возвращаем как было, если выровнять не удалось
 
 # ─────────────────────────── ОБУЧЕНИЕ ───────────────────────────
 def train_engine():
@@ -162,13 +174,14 @@ def train_engine():
                     r_words = tokenize(r_line)
                     v_words = tokenize(v_line)
                     
-                    # УМНОЕ ВЫРАВНИВАНИЕ (ПУНКТ 5)
+                    # Если длины не совпадают, пробуем выровнять по индексам
                     if len(r_words) != len(v_words):
                         r_words = smart_align_lines(r_words, v_words)
                     
-                    # Теперь, если длины совпали (или мы их выровняли)
+                    # Теперь делаем жесткую привязку
                     if len(r_words) == len(v_words):
                         for i, (rw, vw) in enumerate(zip(r_words, v_words)):
+                            # Если слово одиночное (строка из 1 слова)
                             if len(r_words) == 1:
                                 STRICT_DICT[rw] = v_line
                                 
@@ -186,7 +199,7 @@ def train_engine():
                                 v_chunk = " ".join(v_words[i:i+n])
                                 GENERATED_NGRAMS[r_chunk][v_chunk] += 1
                                 
-            print(f"[NLP] Обучение завершено. Фраз: {len(PHRASE_DICT)}, N-грамм: {len(GENERATED_NGRAMS)}")
+            print(f"[NLP] Обучение завершено. Фраз: {len(PHRASE_DICT)}, Слов: {len(WORD_ALIGNMENT)}")
             return True
         except Exception as e:
             print(f"[NLP] ОШИБКА: {e}")
@@ -219,13 +232,13 @@ def translate_word_smart(word, left_word="", right_word=""):
     
     return word
 
-# ─────────────────────────── ПУНКТ 3: РАЗБИЕНИЕ ───────────────────────────
+# ─────────────────────────── РАЗБИЕНИЕ И СБОРКА ───────────────────────────
 def split_and_find(words):
     n = len(words)
     result_parts = []
     i = 0
     
-    # ПУНКТ 1: Если фраза из одного слова, не разбиваем её!
+    # ПУНКТ 1: Если фраза из одного слова, не разбиваем!
     if n == 1:
         return translate_word_smart(words[0])
     
@@ -265,6 +278,7 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
+    # 1. 100% точное совпадение
     if q_clean in PHRASE_DICT:
         return {"translation": PHRASE_DICT[q_clean], "source": "100% Точная фраза"}
 
