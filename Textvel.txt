@@ -1,3 +1,4 @@
-1) ru: привет! Как дела? 
-Vel: Vejl!, èjs veljanto? 
-Engl: Hello! Haw are you? 
+1)
+ru: привет! Как дела?
+Vel: Vejl!, èjs veljanto?
+Engl: Hello! How are you?
