@@ -6,3 +6,15 @@ Engl: Hello! How are you?
 ru: Я иду в дом
 Vel: Ï gwï ïm djomöj
 Engl: I'm going home
+3) 
+ru: Привет! 
+Vel: Vejl! 
+Engl: Hello! 
+4) 
+ru: Я иду домой
+Vel: Ï gwï djomöj'm
+Engl: I am going home
+5) 
+ru: Ты же знаешь, куда ты идёшь
+Vel: Tü że wajzzwu, wujm se gwus 
+Engl: You know where you’re going, don’t you?
