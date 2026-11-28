@@ -28,16 +28,16 @@ DICTIONARY = {
 
     # Буква Д
     "дерево": {
-        "translation": "Bjawmô («so») / Bjawma («sa»)",
+        "translation": "Bjawmô / Bjawma",
         "pronunciation": "bjaʊ̯m], [bjəʊ̯m / ˈbjaʊ̯ˌmə], [ˈbjəʊ̯ˌmə"
     },
     "дом": {
         "translation": "Djomo",
-        "pronunciation": "ˈdjoˌmə • «jo»"
+        "pronunciation": "ˈdjoˌmə"
     },
     "диван": {
         "translation": "Sojfa",
-        "pronunciation": "ˈsojˌfa • «sa»"
+        "pronunciation": "ˈsojˌfa"
     },
 
     # Буква И
@@ -53,24 +53,24 @@ DICTIONARY = {
     # Буква Й
     "йод": {
         "translation": "Jodô",
-        "pronunciation": "jod • «jo»"
+        "pronunciation": "jod"
     },
     "йот": {
         "translation": "Jod",
-        "pronunciation": "jod • «je»"
+        "pronunciation": "jod"
     },
 
     # Буква С
     "стол": {
         "translation": "Stojlo",
-        "pronunciation": "ˈstojˌlə • «jo»"
+        "pronunciation": "ˈstojˌlə"
     },
     "страх": {
         "translation": "Ŝajo",
-        "pronunciation": "ˈʃaˌjə • «jo»"
+        "pronunciation": "ˈʃaˌjə"
     },
     "стул": {
         "translation": "Stujl (форм.), Stujlô (неформ.)",
-        "pronunciation": "stujl • «ja»"
+        "pronunciation": "stujl"
     },
 }
