@@ -131,7 +131,7 @@ HTML = """
     <label for="word">Введите слово</label>
     <input type="text" id="word" placeholder="Например: Привет" autocomplete="off" autofocus>
 
-    <button onclick="translate()">Перевести</button>
+    <button onclick="doTranslate()">Перевести</button>
 
     <div class="result" id="result"></div>
 
@@ -139,7 +139,7 @@ HTML = """
   </div>
 
 <script>
-  async function translate() {
+  async function doTranslate() {
     const input = document.getElementById('word');
     const result = document.getElementById('result');
     const word = input.value.trim();
@@ -174,7 +174,7 @@ HTML = """
   }
 
   document.getElementById('word').addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') translate();
+    if (e.key === 'Enter') doTranslate();
   });
 </script>
 </body>
@@ -202,3 +202,4 @@ def translate():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
+    
