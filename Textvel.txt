@@ -42,3 +42,7 @@ Engl: to
 ru: Он идёт к тебе 
 Vel: Hï ger bajm tüj 
 Engl: He’s coming to you.
+12) 
+ru: ты идёшь к дому
+Vel: tü gwus bajm djomöj
+Engl: You’re going home
