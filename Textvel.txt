@@ -303,6 +303,26 @@ Engl: yes
 ru: круто 
 Vel: cool
 Engl: cool
+32)
+ru: там
+Vel: län
+Engl: There
+33) 
+ru: она шла в магазин
+Vel: ŝï gwen zum magazöj
+Engl: She was going to the store
+34)
+ru: один
+Vel: adjam
+Engl: one
+35)
+ru: одна
+Vel: adjam
+Engl: one
+36)
+ru: два три четыре
+Vel: djev troja ĉjöt
+Engl: two three for
 
 
 
