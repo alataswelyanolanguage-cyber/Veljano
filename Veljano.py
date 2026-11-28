@@ -6,7 +6,7 @@ from dictionary import DICTIONARY
 
 app = Flask(__name__)
 
-FUZZY_CUTOFF = 0.75   # порог похожести: 1.0 — точное совпадение, меньше — свободнее
+FUZZY_CUTOFF = 0.6   # порог похожести: 1.0 — точное совпадение, меньше — свободнее
 MAX_SUGGESTIONS = 3
 
 HTML = r"""
