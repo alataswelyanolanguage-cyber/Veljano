@@ -27,7 +27,7 @@ HTML = r"""
   button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; }
   .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
-  .word { font-size: 24px; font-weight: bold; color: #764ba2; }
+  .word { font-size: 24px; font-weight: bold; color: #764ba2; white-space: pre-wrap; }
   .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
 </style>
 </head>
@@ -74,13 +74,12 @@ CORPUS_VOCAB = defaultdict(Counter)
 CORPUS_PHRASES = {}
 CORPUS_NGRAMS = defaultdict(Counter)
 CORPUS_CONTEXT = defaultdict(list)
-
-# Морфологические базы (для поиска окончаний)
-CORPUS_RU_STEMS = defaultdict(Counter) # {корень_ру: Counter({корень_вэл: частоты})}
-CORPUS_RU_ENDINGS = defaultdict(Counter) # {(корень_ру, корень_вэл): Counter({окончание_вэл: частоты})}
+CORPUS_RU_STEMS = defaultdict(Counter)
+CORPUS_RU_ENDINGS = defaultdict(Counter)
 
 
 def _norm_ru(text: str) -> str:
+    # Убираем пунктуацию, оставляем только буквы и пробелы
     return re.sub(r"[^\w\s]", "", text.lower()).strip()
 
 
@@ -109,6 +108,10 @@ def parse_corpus_text(text):
 
 
 def _align_words(ru_words, vel_words):
+    """
+    Выравнивает слова. Теперь предполагается, что на вход приходят
+    уже очищенные списки слов (без знаков препинания).
+    """
     if len(ru_words) == len(vel_words):
         return list(zip(ru_words, vel_words))
     pairs = []
@@ -134,9 +137,10 @@ def _align_words(ru_words, vel_words):
         j += 1
     return pairs
 
+
 def extract_stem(word: str, length: int = 3) -> str:
-    """Берет первые N букв слова как корень (для русского)"""
     return word[:length] if len(word) >= length else word
+
 
 def load_corpus():
     global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS
@@ -158,32 +162,32 @@ def load_corpus():
             for b in blocks:
                 CORPUS_BLOCKS.append(b)
                 ru_clean = _norm_ru(b["ru"])
-                vel_clean = b["vel"].strip()
+                
+                # Очищаем вэльянский текст от пунктуации для корректного разбиения
+                vel_clean = re.sub(r"[^\w\s'’]", "", b["vel"].strip()) 
+                
                 if not ru_clean or not vel_clean:
                     continue
 
-                CORPUS_PHRASES[ru_clean] = vel_clean
+                CORPUS_PHRASES[ru_clean] = b["vel"].strip() # В фразах оставляем оригинальную пунктуацию
+                
                 ru_words = ru_clean.split()
                 vel_words = vel_clean.split()
+                
                 pairs = _align_words(ru_words, vel_words)
 
                 for rw, vw in pairs:
                     if rw and vw:
                         CORPUS_VOCAB[rw][vw] += 1
                         
-                        # МОРФОЛОГИЧЕСКИЙ АНАЛИЗ (разбиваем на корень и окончание)
-                        r_stem = extract_stem(rw, 3)  # берем 3 первые буквы
+                        r_stem = extract_stem(rw, 3)
                         if len(rw) > 3 and len(vw) > 3:
                             v_stem = extract_stem(vw, 3)
                             r_end = rw[3:]
                             v_end = vw[3:]
-                            
-                            # Запоминаем: корень "мам" = корень "mam"
                             CORPUS_RU_STEMS[r_stem][v_stem] += 1
-                            # Запоминаем: для корня "мам/mam" окончание "е" = "ä"
                             CORPUS_RU_ENDINGS[(r_stem, v_stem)][v_end] += 1
                         elif len(rw) <= 3 and len(vw) <= 3:
-                            # Для коротких слов запоминаем просто как есть
                             CORPUS_RU_STEMS[rw][vw] += 1
 
                 for k, (rw, vw) in enumerate(pairs):
@@ -232,10 +236,12 @@ def _get_dict():
             from dictionary import DICTIONARY
             _DICT_CACHE = {}
             for k, v in DICTIONARY.items():
+                # Очищаем ключи словаря от мусора на всякий случай
+                clean_k = re.sub(r"[^\w\s]", "", k.lower()).strip()
                 if isinstance(v, dict):
-                    _DICT_CACHE[k.lower()] = v.get("translation", str(v))
+                    _DICT_CACHE[clean_k] = v.get("translation", str(v))
                 else:
-                    _DICT_CACHE[k.lower()] = str(v)
+                    _DICT_CACHE[clean_k] = str(v)
         except Exception as e:
             print(f"ОШИБКА ЗАГРУЗКИ DICTIONARY: {e}")
             _DICT_CACHE = {}
@@ -249,27 +255,15 @@ def _dict_lookup(word: str):
     return None
 
 def _try_morphology(word: str):
-    """
-    Пытается угадать перевод слова по корню и окончанию.
-    Возвращает переведенное слово или None.
-    """
     r_stem = extract_stem(word, 3)
     if not r_stem or r_stem not in CORPUS_RU_STEMS:
         return None
-        
-    # Берем самый частый вэльянский корень для этого русского корня
     best_v_stem = CORPUS_RU_STEMS[r_stem].most_common(1)[0][0]
-    
-    # Если русское слово длиннее 3 букв, значит у него есть окончание
     if len(word) > 3:
-        r_end = word[3:]
-        # Смотрим, какие окончания в вэльянском соответствуют этому русскому окончанию (или ищем любое)
         endings_key = (r_stem, best_v_stem)
         if endings_key in CORPUS_RU_ENDINGS and CORPUS_RU_ENDINGS[endings_key]:
-            # Берем самое частое вэльянское окончание
             best_v_end = CORPUS_RU_ENDINGS[endings_key].most_common(1)[0][0]
             return best_v_stem + best_v_end
-    
     return best_v_stem
 
 
@@ -278,6 +272,7 @@ def translate_logic(query):
     if not raw:
         return {"translation": "", "source": ""}
 
+    # Нормализуем введенный текст: убираем тире, кавычки и т.д.
     q_clean = _norm_ru(raw)
     if not q_clean:
         return {"translation": raw, "source": "Нет букв"}
@@ -287,23 +282,21 @@ def translate_logic(query):
     if len(words) == 1:
         w = words[0]
         
-        # 1. Словарь
         d = _dict_lookup(w)
         if d:
             return {"translation": d, "source": "Словарь (dictionary.py)"}
             
-        # 2. Точное слово в текстах
         if w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             best, cnt = CORPUS_VOCAB[w].most_common(1)[0]
             return {"translation": best, "source": f"Тексты (частотность: {cnt})"}
             
-        # 3. Морфологический анализ (корни и окончания)
         morph = _try_morphology(w)
         if morph:
             return {"translation": morph, "source": "Морфология (корень + окончание)"}
             
         return {"translation": "Не найдено", "source": "Нет данных"}
 
+    # Для фраз тоже проверяем совпадение
     if q_clean in CORPUS_PHRASES:
         return {"translation": CORPUS_PHRASES[q_clean],
                 "source": "База текстов (точная фраза)"}
@@ -338,7 +331,6 @@ def translate_logic(query):
         elif w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             result_tokens.append(CORPUS_VOCAB[w].most_common(1)[0][0])
         else:
-            # Пытаемся применить морфологию к неизвестному слову
             morph = _try_morphology(w)
             if morph:
                 result_tokens.append(morph)
