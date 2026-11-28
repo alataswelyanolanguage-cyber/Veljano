@@ -18,3 +18,12 @@ Engl: I am going home
 ru: Ты же знаешь, куда ты идёшь
 Vel: Tü że wajzzwu, wujm se gwus 
 Engl: You know where you’re going, don’t you?
+6) 
+ru: ты идёшь к маме
+Vel: tü gwu mamäj'm 
+Engl: You’re going to your mom
+
+7) 
+ru: кот видит тебя
+Vel: kajto vïzzwe twï
+Engl: The cat sees you
