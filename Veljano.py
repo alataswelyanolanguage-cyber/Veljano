@@ -4,14 +4,13 @@ import urllib.request
 import re
 import os
 
-# ВАЖНО: Импорт DICTIONARY отсюда убран, он теперь внутри функции _dict_lookup
-
 app = Flask(__name__)
 
 CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
 
+# Убрали вкладки, оставили только чистый и быстрый интерфейс
 HTML = r"""
 <!DOCTYPE html>
 <html lang="ru">
@@ -23,9 +22,6 @@ HTML = r"""
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
   .wrap { width: 100%; max-width: 600px; }
-  .tabs { display: flex; gap: 10px; margin-bottom: 10px; }
-  .tab { flex: 1; padding: 10px; background: rgba(255,255,255,0.3); color: #fff; text-align: center; border-radius: 10px; cursor: pointer; font-weight: bold; }
-  .tab.active { background: #fff; color: #764ba2; }
   .card { background: #fff; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
   input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; }
   input:focus { border-color: #667eea; }
@@ -34,37 +30,18 @@ HTML = r"""
   .result.show { display: block; }
   .word { font-size: 24px; font-weight: bold; color: #764ba2; }
   .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
-  pre { background: #222; color: #eee; padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
-  .hidden { display: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="tabs">
-    <div class="tab active" onclick="switchTab(0)">Переводчик</div>
-    <div class="tab" onclick="switchTab(1)">Загрузка текстов</div>
-  </div>
-  <div class="card" id="tab0">
+  <div class="card">
     <h2 style="margin-top:0; color:#333;">Нейро-переводчик</h2>
     <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
   </div>
-  <div class="card hidden" id="tab1">
-    <h2 style="margin-top:0; color:#333;">База знаний</h2>
-    <p style="color:#666; font-size:14px;">Загрузите тексты, чтобы переводчик стал умнее.</p>
-    <button onclick="loadCorpus()">1. Скачать тексты</button>
-    <button onclick="runAnalysis()">2. Показать статистику</button>
-    <div id="status" style="margin:10px 0; font-size:14px; color:#333;"></div>
-    <pre class="hidden" id="report"></pre>
-  </div>
 </div>
 <script>
-  function switchTab(i) {
-    document.querySelectorAll('.tab').forEach((t, idx) => t.classList.toggle('active', i === idx));
-    document.getElementById('tab0').classList.toggle('hidden', i !== 0);
-    document.getElementById('tab1').classList.toggle('hidden', i !== 1);
-  }
   async function doTranslate() {
     const w = document.getElementById('word').value;
     if(!w.trim()) return;
@@ -75,22 +52,6 @@ HTML = r"""
     const d = await r.json();
     res.innerHTML = `<div class="word">${d.translation}</div>
                      <div class="source">Источник: ${d.source}</div>`;
-  }
-  async function loadCorpus() {
-    document.getElementById('status').innerText = 'Загрузка...';
-    const r = await fetch('/api/corpus/load', {method:'POST'});
-    const d = await r.json();
-    document.getElementById('status').innerText = `Успешно! Файлов: ${d.files_loaded}, Блоков: ${d.blocks}`;
-  }
-  async function runAnalysis() {
-    document.getElementById('status').innerText = 'Анализ...';
-    const r = await fetch('/api/corpus/analyze', {method:'POST'});
-    const d = await r.json();
-    if (!d.ok) { document.getElementById('status').innerText = d.error; return; }
-    document.getElementById('status').innerText = 'Готово';
-    const rep = document.getElementById('report');
-    rep.innerText = d.report;
-    rep.classList.remove('hidden');
   }
 </script>
 </body>
@@ -223,17 +184,23 @@ def load_corpus():
 
 
 # ─────────────────────────── ПЕРЕВОДЧИК ───────────────────────────
+# Кэш для словаря, чтобы не перечитывать его каждый раз (решает проблему "долго думает")
+_DICT_CACHE = None
+
+def _get_dict():
+    global _DICT_CACHE
+    if _DICT_CACHE is None:
+        from dictionary import DICTIONARY # Импорт внутри функции (лечит циклический импорт)
+        # Приводим ключи к нижнему регистру один раз при загрузке
+        _DICT_CACHE = {k.lower(): v for k, v in DICTIONARY.items()}
+    return _DICT_CACHE
+
 def _dict_lookup(word: str):
-    # ВАЖНО: Импорт внутри функции полностью решает ошибку Circular Import на Render!
-    from dictionary import DICTIONARY
-    
-    if word in DICTIONARY:
-        entry = DICTIONARY[word]
-        return entry["translation"] if isinstance(entry, dict) else entry
+    d = _get_dict()
     low = word.lower()
-    for key, val in DICTIONARY.items():
-        if key.lower() == low:
-            return val["translation"] if isinstance(val, dict) else val
+    if low in d:
+        entry = d[low]
+        return entry["translation"] if isinstance(entry, dict) else entry
     return None
 
 
@@ -248,7 +215,6 @@ def translate_logic(query):
 
     words = q_clean.split()
     
-    # 1. Одно слово
     if len(words) == 1:
         w = words[0]
         d = _dict_lookup(w)
@@ -259,12 +225,10 @@ def translate_logic(query):
             return {"translation": best, "source": f"Тексты (частотность: {cnt})"}
         return {"translation": "Не найдено", "source": "Нет данных"}
 
-    # 2. Точная фраза
     if q_clean in CORPUS_PHRASES:
         return {"translation": CORPUS_PHRASES[q_clean],
                 "source": "База текстов (точная фраза)"}
 
-    # 3. Фраза: проходим по n-граммам
     result_tokens = []
     i = 0
     n_words = len(words)
@@ -332,26 +296,7 @@ def translate():
     return jsonify(translate_logic(data.get("word", "")))
 
 
-@app.route("/api/corpus/load", methods=["POST"])
-def corpus_load():
-    loaded, blocks = load_corpus()
-    return jsonify({"files_loaded": loaded, "blocks": blocks})
-
-
-@app.route("/api/corpus/analyze", methods=["POST"])
-def corpus_analyze():
-    if not CORPUS_BLOCKS:
-        return jsonify({"ok": False, "error": "Сначала загрузите тексты"})
-    report = f"--- СТАТИСТИКА ---\nБлоков: {len(CORPUS_BLOCKS)}\n"
-    report += f"Слов в словаре корпуса: {len(CORPUS_VOCAB)}\n"
-    report += f"n-грамм (2-3 слова): {len(CORPUS_NGRAMS)}\n\n"
-    report += "--- ИЗУЧЕННЫЕ СЛОВА (топ-20) ---\n"
-    for ru_word, vel_counter in list(CORPUS_VOCAB.items())[:20]:
-        best_vel = vel_counter.most_common(1)[0][0]
-        report += f"{ru_word} -> {best_vel}\n"
-    return jsonify({"ok": True, "report": report})
-
-
 if __name__ == "__main__":
+    # Загружаем тексты ОДИН РАЗ при старте сервера
     load_corpus()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
