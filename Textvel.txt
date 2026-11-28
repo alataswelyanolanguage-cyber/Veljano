@@ -22,8 +22,15 @@ Engl: You know where you’re going, don’t you?
 ru: ты идёшь к маме
 Vel: tü gwu mamäj'm 
 Engl: You’re going to your mom
-
 7) 
 ru: кот видит тебя
 Vel: kajto vïzzwe twï
 Engl: The cat sees you
+8)
+ru: ты идёшь ко мне 
+Vel: tü gwu bajm mïj
+Engl: You’re coming to me
+9)
+ru: я говорю по Вэльянски 
+Vel: Ï Veljanwï 
+Engl: I speak Welyano
