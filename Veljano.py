@@ -48,7 +48,6 @@ HTML = r"""
     res.className = 'result show';
     res.innerHTML = 'Думаю...';
     
-    // ДОБАВЛЕНА ОБРАБОТКА ОШИБОК (исправление №3)
     try {
       const r = await fetch('/api/translate', {
         method: 'POST', 
@@ -61,8 +60,7 @@ HTML = r"""
       res.innerHTML = `<div class="word">${d.translation}</div>
                        <div class="source">Источник: ${d.source}</div>`;
     } catch (err) {
-      res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>
-                       <div class="source">Посмотрите логи Render</div>`;
+      res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>`;
     }
   }
 </script>
@@ -76,6 +74,10 @@ CORPUS_VOCAB = defaultdict(Counter)
 CORPUS_PHRASES = {}
 CORPUS_NGRAMS = defaultdict(Counter)
 CORPUS_CONTEXT = defaultdict(list)
+
+# Морфологические базы (для поиска окончаний)
+CORPUS_RU_STEMS = defaultdict(Counter) # {корень_ру: Counter({корень_вэл: частоты})}
+CORPUS_RU_ENDINGS = defaultdict(Counter) # {(корень_ру, корень_вэл): Counter({окончание_вэл: частоты})}
 
 
 def _norm_ru(text: str) -> str:
@@ -132,14 +134,19 @@ def _align_words(ru_words, vel_words):
         j += 1
     return pairs
 
+def extract_stem(word: str, length: int = 3) -> str:
+    """Берет первые N букв слова как корень (для русского)"""
+    return word[:length] if len(word) >= length else word
 
 def load_corpus():
-    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT
+    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS
     CORPUS_BLOCKS = []
     CORPUS_VOCAB = defaultdict(Counter)
     CORPUS_PHRASES = {}
     CORPUS_NGRAMS = defaultdict(Counter)
     CORPUS_CONTEXT = defaultdict(list)
+    CORPUS_RU_STEMS = defaultdict(Counter)
+    CORPUS_RU_ENDINGS = defaultdict(Counter)
     loaded = 0
 
     for url in CORPUS_URLS:
@@ -156,7 +163,6 @@ def load_corpus():
                     continue
 
                 CORPUS_PHRASES[ru_clean] = vel_clean
-
                 ru_words = ru_clean.split()
                 vel_words = vel_clean.split()
                 pairs = _align_words(ru_words, vel_words)
@@ -164,6 +170,21 @@ def load_corpus():
                 for rw, vw in pairs:
                     if rw and vw:
                         CORPUS_VOCAB[rw][vw] += 1
+                        
+                        # МОРФОЛОГИЧЕСКИЙ АНАЛИЗ (разбиваем на корень и окончание)
+                        r_stem = extract_stem(rw, 3)  # берем 3 первые буквы
+                        if len(rw) > 3 and len(vw) > 3:
+                            v_stem = extract_stem(vw, 3)
+                            r_end = rw[3:]
+                            v_end = vw[3:]
+                            
+                            # Запоминаем: корень "мам" = корень "mam"
+                            CORPUS_RU_STEMS[r_stem][v_stem] += 1
+                            # Запоминаем: для корня "мам/mam" окончание "е" = "ä"
+                            CORPUS_RU_ENDINGS[(r_stem, v_stem)][v_end] += 1
+                        elif len(rw) <= 3 and len(vw) <= 3:
+                            # Для коротких слов запоминаем просто как есть
+                            CORPUS_RU_STEMS[rw][vw] += 1
 
                 for k, (rw, vw) in enumerate(pairs):
                     if not rw or not vw:
@@ -194,8 +215,7 @@ def load_corpus():
 
     return loaded, len(CORPUS_BLOCKS)
 
-# ВАЖНО: Вызываем загрузку на уровне модуля (исправление №1)
-# Так Gunicorn (на Render) загрузит тексты при старте.
+# Загружаем при старте
 try:
     load_corpus()
 except Exception as e:
@@ -224,10 +244,33 @@ def _get_dict():
 
 def _dict_lookup(word: str):
     d = _get_dict()
-    low = word.lower()
-    if low in d:
-        return d[low]
+    if word.lower() in d:
+        return d[word.lower()]
     return None
+
+def _try_morphology(word: str):
+    """
+    Пытается угадать перевод слова по корню и окончанию.
+    Возвращает переведенное слово или None.
+    """
+    r_stem = extract_stem(word, 3)
+    if not r_stem or r_stem not in CORPUS_RU_STEMS:
+        return None
+        
+    # Берем самый частый вэльянский корень для этого русского корня
+    best_v_stem = CORPUS_RU_STEMS[r_stem].most_common(1)[0][0]
+    
+    # Если русское слово длиннее 3 букв, значит у него есть окончание
+    if len(word) > 3:
+        r_end = word[3:]
+        # Смотрим, какие окончания в вэльянском соответствуют этому русскому окончанию (или ищем любое)
+        endings_key = (r_stem, best_v_stem)
+        if endings_key in CORPUS_RU_ENDINGS and CORPUS_RU_ENDINGS[endings_key]:
+            # Берем самое частое вэльянское окончание
+            best_v_end = CORPUS_RU_ENDINGS[endings_key].most_common(1)[0][0]
+            return best_v_stem + best_v_end
+    
+    return best_v_stem
 
 
 def translate_logic(query):
@@ -243,13 +286,21 @@ def translate_logic(query):
     
     if len(words) == 1:
         w = words[0]
+        
+        # 1. Словарь
         d = _dict_lookup(w)
         if d:
             return {"translation": d, "source": "Словарь (dictionary.py)"}
-        
+            
+        # 2. Точное слово в текстах
         if w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             best, cnt = CORPUS_VOCAB[w].most_common(1)[0]
             return {"translation": best, "source": f"Тексты (частотность: {cnt})"}
+            
+        # 3. Морфологический анализ (корни и окончания)
+        morph = _try_morphology(w)
+        if morph:
+            return {"translation": morph, "source": "Морфология (корень + окончание)"}
             
         return {"translation": "Не найдено", "source": "Нет данных"}
 
@@ -261,6 +312,7 @@ def translate_logic(query):
     i = 0
     n_words = len(words)
     used_ngram = False
+    used_morph = False
 
     while i < n_words:
         matched = False
@@ -286,33 +338,41 @@ def translate_logic(query):
         elif w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             result_tokens.append(CORPUS_VOCAB[w].most_common(1)[0][0])
         else:
-            left = words[i - 1] if i > 0 else ""
-            right = words[i + 1] if i + 1 < n_words else ""
-            form = None
-            if w in CORPUS_CONTEXT:
-                for l, r, vw in CORPUS_CONTEXT[w]:
-                    if l == left and r == right:
-                        form = vw
-                        break
-                if form is None:
+            # Пытаемся применить морфологию к неизвестному слову
+            morph = _try_morphology(w)
+            if morph:
+                result_tokens.append(morph)
+                used_morph = True
+            else:
+                left = words[i - 1] if i > 0 else ""
+                right = words[i + 1] if i + 1 < n_words else ""
+                form = None
+                if w in CORPUS_CONTEXT:
                     for l, r, vw in CORPUS_CONTEXT[w]:
-                        if l == left or r == right:
+                        if l == left and r == right:
                             form = vw
                             break
-            
-            # ИСПРАВЛЕНИЕ №2: Безопасная проверка перед взятием [0][0]
-            if form is None and w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
-                form = CORPUS_VOCAB[w].most_common(1)[0][0]
-                
-            if form:
-                result_tokens.append(form)
-            else:
-                result_tokens.append(w)
+                    if form is None:
+                        for l, r, vw in CORPUS_CONTEXT[w]:
+                            if l == left or r == right:
+                                form = vw
+                                break
+                if form is None and w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
+                    form = CORPUS_VOCAB[w].most_common(1)[0][0]
+                    
+                if form:
+                    result_tokens.append(form)
+                else:
+                    result_tokens.append(w)
         i += 1
 
-    source = "Смешанный анализ (n-граммы корпуса + словарь)"
-    if not used_ngram:
-        source = "Смешанный анализ (словарь + частотность корпуса)"
+    if used_ngram:
+        source = "Смешанный анализ (n-граммы + словарь)"
+    elif used_morph:
+        source = "Смешанный анализ (морфология + словарь)"
+    else:
+        source = "Смешанный анализ (словарь + частотность)"
+        
     return {"translation": " ".join(result_tokens), "source": source}
 
 
@@ -328,6 +388,4 @@ def translate():
 
 
 if __name__ == "__main__":
-    # Этот блок нужен только для локального запуска (python Veljano.py).
-    # На Render код выше (вызов load_corpus()) уже загрузил всё необходимое.
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
