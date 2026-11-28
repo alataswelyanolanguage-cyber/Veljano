@@ -34,3 +34,7 @@ Engl: You’re coming to me
 ru: я говорю по Вэльянски 
 Vel: Ï Veljanwï 
 Engl: I speak Welyano
+10)
+ru: к 
+Vel: bajm
+Engl: to
