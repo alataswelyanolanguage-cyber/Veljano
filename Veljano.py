@@ -28,9 +28,9 @@ HTML = r"""
   button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; }
   .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
-  .word { font-size: 24px; font-weight: bold; color: #764ba2; white-space: pre-wrap; }
+  .word { font-size: 24px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px;}
+  .warning { color: #d97706; font-size: 13px; font-weight: bold; margin-top: 5px; }
   .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
-  .warning { color: #d97706; font-weight: bold; font-size: 13px; margin-top: 5px; }
 </style>
 </head>
 <body>
@@ -59,11 +59,14 @@ HTML = r"""
       if (!r.ok) throw new Error('Ошибка сервера: ' + r.status);
       
       const d = await r.json();
-      let warningHtml = d.warning ? `<div class="warning">⚠️ ${d.warning}</div>` : '';
       
-      res.innerHTML = `<div class="word">${d.translation}</div>
-                       ${warningHtml}
-                       <div class="source">Источник: ${d.source}</div>`;
+      let html = `<div class="word">${d.translation}</div>`;
+      if (d.warning) {
+          html += `<div class="warning">⚠️ ${d.warning}</div>`;
+      }
+      html += `<div class="source">Источник: ${d.source}</div>`;
+      
+      res.innerHTML = html;
     } catch (err) {
       res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>`;
     }
@@ -76,14 +79,12 @@ HTML = r"""
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
 CORPUS_BLOCKS = []
 CORPUS_VOCAB = defaultdict(Counter)
-CORPUS_PHRASES = {}
+CORPUS_PHRASES = {}          # {ru_clean: vel_clean}
+CORPUS_PHRASES_LIST = []     # Список ключей для нечеткого поиска
 CORPUS_NGRAMS = defaultdict(Counter)
 CORPUS_CONTEXT = defaultdict(list)
 CORPUS_RU_STEMS = defaultdict(Counter)
 CORPUS_RU_ENDINGS = defaultdict(Counter)
-
-# Список всех фраз (чтобы быстро искать по ним нечеткие совпадения)
-ALL_RU_PHRASES = []
 
 
 def _norm_ru(text: str) -> str:
@@ -146,15 +147,15 @@ def extract_stem(word: str, length: int = 3) -> str:
 
 
 def load_corpus():
-    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS, ALL_RU_PHRASES
+    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_PHRASES_LIST, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS
     CORPUS_BLOCKS = []
     CORPUS_VOCAB = defaultdict(Counter)
     CORPUS_PHRASES = {}
+    CORPUS_PHRASES_LIST = []
     CORPUS_NGRAMS = defaultdict(Counter)
     CORPUS_CONTEXT = defaultdict(list)
     CORPUS_RU_STEMS = defaultdict(Counter)
     CORPUS_RU_ENDINGS = defaultdict(Counter)
-    ALL_RU_PHRASES = []
     loaded = 0
 
     for url in CORPUS_URLS:
@@ -165,17 +166,34 @@ def load_corpus():
             loaded += 1
             for b in blocks:
                 CORPUS_BLOCKS.append(b)
-                ru_clean = _norm_ru(b["ru"])
-                vel_clean = re.sub(r"[^\w\s'’]", "", b["vel"].strip())
                 
-                if not ru_clean or not vel_clean:
+                # УЛУЧШЕНИЕ: Разбиваем длинные абзацы на отдельные предложения по точкам/воскл/вопрос
+                ru_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["ru"]) if s.strip()]
+                vel_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["vel"]) if s.strip()]
+                
+                # Если разбилось на одинаковое количество предложений, учим их как отдельные фразы
+                if len(ru_sentences) == len(vel_sentences) and len(ru_sentences) > 1:
+                    for rs, vs in zip(ru_sentences, vel_sentences):
+                        ru_clean_s = _norm_ru(rs)
+                        if ru_clean_s:
+                            CORPUS_PHRASES[ru_clean_s] = vs
+                            CORPUS_PHRASES_LIST.append(ru_clean_s)
+                else:
+                    # Иначе учим весь блок целиком
+                    ru_clean = _norm_ru(b["ru"])
+                    if ru_clean:
+                        CORPUS_PHRASES[ru_clean] = b["vel"].strip()
+                        CORPUS_PHRASES_LIST.append(ru_clean)
+
+                # Для словаря и контекста все равно используем целые блоки
+                ru_clean_block = _norm_ru(b["ru"])
+                vel_clean_block = re.sub(r"[^\w\s'’]", "", b["vel"].strip()) 
+                
+                if not ru_clean_block or not vel_clean_block:
                     continue
 
-                CORPUS_PHRASES[ru_clean] = b["vel"].strip()
-                ALL_RU_PHRASES.append(ru_clean)
-                
-                ru_words = ru_clean.split()
-                vel_words = vel_clean.split()
+                ru_words = ru_clean_block.split()
+                vel_words = vel_clean_block.split()
                 pairs = _align_words(ru_words, vel_words)
 
                 for rw, vw in pairs:
@@ -220,6 +238,7 @@ def load_corpus():
 
     return loaded, len(CORPUS_BLOCKS)
 
+# Загружаем при старте
 try:
     load_corpus()
 except Exception as e:
@@ -275,12 +294,40 @@ def translate_logic(query):
     if not q_clean:
         return {"translation": raw, "source": "Нет букв"}
 
+    # ── 1. ПОИСК ТОЧНОЙ ФРАЗЫ ───────────────────────────────────
+    if q_clean in CORPUS_PHRASES:
+        return {"translation": CORPUS_PHRASES[q_clean], "source": "База текстов (точная фраза)"}
+
+    # ── 2. НЕЧЕТКИЙ ПОИСК (FUZZY MATCHING) ─────────────────────────
+    # Если фраза состоит из 3+ слов, ищем похожие
     words = q_clean.split()
-    
-    # ── 1. ПЕРЕВОД ОДНОГО СЛОВА ──
+    if len(words) >= 3:
+        thresholds = [0.9, 0.7, 0.3]
+        for threshold in thresholds:
+            best_match = None
+            best_score = 0.0
+            
+            for known_phrase in CORPUS_PHRASES_LIST:
+                # Сравниваем строки
+                score = SequenceMatcher(None, q_clean, known_phrase).ratio()
+                if score > best_score and score >= threshold:
+                    best_score = score
+                    best_match = known_phrase
+            
+            if best_match:
+                warning = None
+                if threshold <= 0.7:
+                    warning = "Перевод может быть неточным (найдено частичное совпадение)."
+                
+                return {
+                    "translation": CORPUS_PHRASES[best_match],
+                    "source": f"Нечеткий поиск (совпадение {int(best_score*100)}%)",
+                    "warning": warning
+                }
+
+    # ── 3. ОДНО СЛОВО ───────────────────────────────────────────
     if len(words) == 1:
         w = words[0]
-        
         d = _dict_lookup(w)
         if d:
             return {"translation": d, "source": "Словарь (dictionary.py)"}
@@ -295,39 +342,7 @@ def translate_logic(query):
             
         return {"translation": "Не найдено", "source": "Нет данных"}
 
-    # ── 2. ТОЧНАЯ ФРАЗА ──
-    if q_clean in CORPUS_PHRASES:
-        return {"translation": CORPUS_PHRASES[q_clean],
-                "source": "База текстов (точная фраза)"}
-
-    # ── 3. НЕЧЁТКИЙ ПОИСК ФРАЗ (Fuzzy Match) ──
-    # Если точной фразы нет, ищем похожие в зависимости от порога
-    thresholds = [
-        (0.9, "База текстов (нечёткий поиск 0.9)", "Перевод найден по высокому сходству."),
-        (0.7, "База текстов (нечёткий поиск 0.7)", "Перевод может быть неточным (среднее сходство)."),
-        (0.3, "База текстов (нечёткий поиск 0.3)", "⚠️ ВНИМАНИЕ: Найдено лишь отдалённое сходство. Перевод может быть ОЧЕНЬ неточным!")
-    ]
-
-    for threshold, source_name, warning_msg in thresholds:
-        best_match = None
-        best_ratio = 0.0
-        
-        # Ищем по всем сохраненным фразам
-        for ru_phrase in ALL_RU_PHRASES:
-            # SequenceMatcher вычисляет схожесть от 0.0 до 1.0
-            ratio = SequenceMatcher(None, q_clean, ru_phrase).ratio()
-            if ratio >= threshold and ratio > best_ratio:
-                best_ratio = ratio
-                best_match = ru_phrase
-                
-        if best_match:
-            return {
-                "translation": CORPUS_PHRASES[best_match],
-                "source": f"{source_name} | Совпадение: {int(best_ratio*100)}%",
-                "warning": warning_msg if threshold < 0.9 else ""
-            }
-
-    # ── 4. СМЕШАННЫЙ АНАЛИЗ (СЛОВА + N-ГРАММЫ) ──
+    # ── 4. РАЗБИВКА ФРАЗЫ НА СЛОВА ──────────────────────────────
     result_tokens = []
     i = 0
     n_words = len(words)
@@ -392,7 +407,7 @@ def translate_logic(query):
     else:
         source = "Смешанный анализ (словарь + частотность)"
         
-    return {"translation": " ".join(result_tokens), "source": source, "warning": ""}
+    return {"translation": " ".join(result_tokens), "source": source}
 
 
 @app.route("/")
