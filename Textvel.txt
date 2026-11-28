@@ -20,7 +20,7 @@ Vel: Tü że wajzzwu, wujm se gwus
 Engl: You know where you’re going, don’t you?
 6) 
 ru: ты идёшь к маме
-Vel: tü gwu mamäj'm 
+Vel: tü gwu bajm mamäj
 Engl: You’re going to your mom
 7) 
 ru: кот видит тебя
@@ -38,3 +38,7 @@ Engl: I speak Welyano
 ru: к 
 Vel: bajm
 Engl: to
+11) 
+ru: Он идёт к тебе 
+Vel: Hï ger bajm tüj 
+Engl: He’s coming to you.
