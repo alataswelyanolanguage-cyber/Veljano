@@ -2,3 +2,7 @@
 ru: привет! Как дела?
 Vel: Vejl!, èjs veljanto?
 Engl: Hello! How are you?
+2) 
+ru: Я иду в дом
+Vel: Ï gwï ïm djomöj
+Engl: I'm going home
