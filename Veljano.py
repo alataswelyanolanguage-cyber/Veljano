@@ -4,13 +4,13 @@ from dictionary import DICTIONARY
 
 app = Flask(__name__)
 
-HTML = """
+HTML = r"""
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Мини-переводчик</title>
+<title>Переводчик — Вэльянский язык</title>
 <script src="https://jsdelivr.net"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -132,13 +132,13 @@ HTML = """
 </head>
 <body>
   <div class="card">
-    <h1>🔤 Мини-переводчик</h1>
-    <p class="subtitle">Русский / English → Вейлский</p>
+    <h1>🔤 Переводчик Veljano</h1>
+    <p class="subtitle">Русский / English → Вэльянский</p>
 
     <label for="word">Введите слово</label>
     <input type="text" id="word" placeholder="Например: Привет или Hello" autocomplete="off" autofocus>
 
-    <button class="btn-main" onclick="doTranslate()">Перевести</button>
+    <button type="button" class="btn-main" onclick="doTranslate()">Перевести</button>
 
     <div class="result" id="result"></div>
   </div>
@@ -147,50 +147,39 @@ HTML = """
   let currentIPA = '';
   let engineReady = false;
 
-  // Загрузка ядра и базового фонетического профиля eSpeak
-  if (typeof meSpeak !== 'undefined') {
-    meSpeak.loadConfig("https://jsdelivr.net");
-    meSpeak.loadVoice("https://jsdelivr.net", () => {
-      engineReady = true;
-    });
+  try {
+    if (typeof meSpeak !== 'undefined') {
+      meSpeak.loadConfig("https://jsdelivr.net");
+      meSpeak.loadVoice("https://jsdelivr.net", function() {
+        engineReady = true;
+      });
+    }
+  } catch (err) {
+    console.warn("meSpeak init fallback:", err);
   }
 
-  // Полная таблица конвертации стандарта МФА (IPA) -> фонемы eSpeak
   const IPA_TO_ESPEAK = [
-    // Дифтонги и трифтонги (идут первыми, чтобы не разбиваться на одиночные гласные)
     ['aʊ̯', 'aU'], ['aʊ', 'aU'], ['əʊ̯', '@U'], ['əʊ', '@U'], ['oʊ̯', 'oU'], ['oʊ', 'oU'],
     ['aɪ̯', 'aI'], ['aɪ', 'aI'], ['eɪ̯', 'eI'], ['eɪ', 'eI'], ['ɔɪ̯', 'OI'], ['ɔɪ', 'OI'],
     ['ɪə̯', 'I@'], ['ɪə', 'I@'], ['eə̯', 'e@'], ['eə', 'e@'], ['ʊə̯', 'U@'], ['ʊə', 'U@'],
-
-    // Аффрикаты
     ['tʃ', 'tS'], ['t͡ʃ', 'tS'], ['dʒ', 'dZ'], ['d͡ʒ', 'dZ'],
     ['ts', 'ts'], ['t͡s', 'ts'], ['dz', 'dz'], ['d͡z', 'dz'],
     ['tɕ', 'tS;'], ['dʑ', 'dZ;'], ['pf', 'pf'], ['kx', 'kx'],
-
-    // Согласные: губно-губные и губно-зубные
     ['ɸ', 'p\\'], ['β', 'B'], ['ɱ', 'm'], ['ʋ', 'v\\'], ['ⱱ', 'v'],
-
-    // Согласные: зубные, альвеолярные и постальвеолярные
     ['θ', 'T'], ['ð', 'D'], ['ɾ', 'R'], ['ɽ', 'r.'], ['ɹ', 'r'], ['ɻ', 'r.'],
     ['ɬ', 'K'], ['ɮ', 'K\''], ['ʃ', 'S'], ['ʒ', 'Z'], ['ʂ', 's.'], ['ʐ', 'z.'],
     ['ʈ', 't.'], ['ɖ', 'd.'], ['ɳ', 'n.'], ['ɭ', 'l.'],
-
-    // Согласные: палатальные, велярные, увулярные, фарингальные и глоттальные
     ['c', 'c'], ['ɟ', 'J\\'], ['ç', 'C'], ['ʝ', 'j\\'], ['ɲ', 'n^'], ['ʎ', 'l^'],
     ['ɡ', 'g'], ['ŋ', 'N'], ['x', 'x'], ['ɣ', 'Q'], ['ɰ', 'w'], ['ʟ', 'L'],
-    ['q', 'q'], ['ɢ', 'G\\'], ['ɴ', 'N\"'], ['ʀ', 'R\"'], ['χ', 'X'], ['ʁ', 'R'],
+    ['q', 'q'], ['ɢ', 'G\\'], ['ɴ', 'N"'], ['ʀ', 'R"'], ['χ', 'X'], ['ʁ', 'R'],
     ['ħ', 'H\\'], ['ʕ', '?\\'], ['ʔ', '?'], ['ɦ', 'h\\'], ['ʍ', 'W'],
-
-    // Гласные (все ряды и подъемы таблицы МФА)
-    ['i', 'i'], ['y', 'y'], ['ɨ', 'i\"'], ['ʉ', 'u\"'], ['ɯ', 'u-'], ['u', 'u'],
+    ['i', 'i'], ['y', 'y'], ['ɨ', 'i"'], ['ʉ', 'u"'], ['ɯ', 'u-'], ['u', 'u'],
     ['ɪ', 'I'], ['ʏ', 'Y'], ['ʊ', 'U'],
     ['e', 'e'], ['ø', 'Y'], ['ɘ', '@'], ['ɵ', '8'], ['ɤ', 'o-'], ['o', 'o'],
     ['ə', '@'],
-    ['ɛ', 'E'], ['œ', 'W'], ['ɜ', '3'], ['ɞ', '3\"'], ['ʌ', 'V'], ['ɔ', 'O'],
+    ['ɛ', 'E'], ['œ', 'W'], ['ɜ', '3'], ['ɞ', '3"'], ['ʌ', 'V'], ['ɔ', 'O'],
     ['æ', '{'], ['ɐ', '6'],
     ['a', 'a'], ['ɶ', '&'], ['ɑ', 'A'], ['ɒ', 'Q'],
-
-    // Ударения, долгота, диакритика и модификаторы
     ['ˈ', '\''], ['ˌ', ','],
     ['ː', ':'], ['ˑ', ':'],
     ['ʲ', ';'], ['ʷ', 'w'], ['ʰ', 'h'], ['ˠ', 'Q'], ['ˤ', '?\\'],
@@ -198,32 +187,26 @@ HTML = """
   ];
 
   function ipaToEspeakPhonemes(ipa) {
-    // Берем первый вариант транскрипции, если через / или , указано несколько
-    let text = ipa.split('/')[0].split(',')[0];
+    let text = ipa.split('/').split(',');
     text = text.replace(/[\[\]()]/g, '').trim();
 
-    // Последовательно заменяем все символы МФА по полной таблице
-    for (const [ipaSymbol, espeakCode] of IPA_TO_ESPEAK) {
-      text = text.split(ipaSymbol).join(espeakCode);
+    for (let i = 0; i < IPA_TO_ESPEAK.length; i++) {
+      const pair = IPA_TO_ESPEAK[i];
+      text = text.split(pair).join(pair);
     }
-
-    // Двойные квадратные скобки включают в eSpeak режим чистого чтения фонем МФА
     return "[[" + text + "]]";
   }
 
   function speakIPA() {
     if (!currentIPA) return;
 
-    if (!engineReady || typeof meSpeak === 'undefined') {
-      alert('Фонетический движок загружается, попробуйте через пару секунд');
+    if (engineReady && typeof meSpeak !== 'undefined') {
+      const phonemeString = ipaToEspeakPhonemes(currentIPA);
+      meSpeak.speak(phonemeString, { speed: 135, pitch: 45 });
       return;
     }
 
-    const phonemeString = ipaToEspeakPhonemes(currentIPA);
-    meSpeak.speak(phonemeString, {
-      speed: 135,
-      pitch: 45
-    });
+    alert('Фонетический синтезатор МФА загружается, подождите 2 секунды и нажмите снова.');
   }
 
   async function doTranslate() {
@@ -265,7 +248,7 @@ HTML = """
     }
   }
 
-  document.getElementById('word').addEventListener('keypress', (e) => {
+  document.getElementById('word').addEventListener('keypress', function(e) {
     if (e.key === 'Enter') doTranslate();
   });
 </script>
