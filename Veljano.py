@@ -66,10 +66,11 @@ HTML = r"""
     margin-bottom: 8px; word-break: break-word;
   }
   .pronunciation { font-size: 16px; color: #888; font-style: italic; }
-  .reverse-tag {
+  .reverse-tag, .grammar-tag {
     display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 600;
     color: #667eea; background: #eef0ff; border-radius: 8px; padding: 4px 10px;
   }
+  .grammar-tag { color: #2f855a; background: #edf7ef; }
   .correction { margin-top: 12px; font-size: 13px; color: #555; }
   .correction b { color: #764ba2; }
   .correction s { color: #aaa; }
@@ -129,8 +130,9 @@ HTML = r"""
     }
     if (p.found) {
       const rev = p.reverse ? ' <span class="reverse-tag">обратный перевод</span>' : '';
+      const gram = p.grammar ? ' <span class="grammar-tag">грамматика</span>' : '';
       return `<div class="phrase-token">
-        <span class="translation">${escapeHtml(p.translation)}</span>${rev}
+        <span class="translation">${escapeHtml(p.translation)}</span>${gram}${rev}
         <div class="pronunciation">[${escapeHtml(p.pronunciation)}]</div>
       </div>`;
     }
@@ -143,12 +145,13 @@ HTML = r"""
         return `<p class="error">Слово «${escapeHtml(data.word)}» пока нет в словаре 😔</p>`;
       }
       const rev = data.reverse ? '<span class="reverse-tag">обратный перевод</span>' : '';
+      const gram = data.grammar ? '<span class="grammar-tag">грамматика</span>' : '';
       const fix = data.corrected_from
         ? `<div class="correction"><s>${escapeHtml(data.corrected_from)}</s> → переводим как <b>${escapeHtml(data.corrected_to)}</b></div>` : '';
       return `
         <div class="translation">${escapeHtml(data.translation)}</div>
         <div class="pronunciation">[${escapeHtml(data.pronunciation)}]</div>
-        ${rev}${fix}`;
+        ${gram}${rev}${fix}`;
     }
 
     if (data.mode === 'phrase') {
@@ -184,7 +187,6 @@ def as_text(value):
 # ---------- Индексы (строятся один раз при старте) ----------
 
 # Нормализованный словарь: "как" -> ("Как", {...})
-# Теперь регистр ключей не важен — "Как дела" и "как дела" найдутся одинаково.
 NORM_DICT = {}
 for key, entry in DICTIONARY.items():
     norm = " ".join(key.strip().lower().split())
@@ -193,16 +195,15 @@ for key, entry in DICTIONARY.items():
 
 ALL_KEYS = list(NORM_DICT.keys())
 
-# Обратный индекс для одиночных слов: "ejs veljanto" -> "как дела"
 REVERSE_INDEX = {}
 for norm_key, (orig_key, entry) in NORM_DICT.items():
-    t = as_text(entry.get("translation", "")).strip().lower()
-    if t:
-        REVERSE_INDEX.setdefault(t, orig_key)
+    if " " not in norm_key:
+        t = as_text(entry.get("translation", "")).strip().lower()
+        if t:
+            REVERSE_INDEX.setdefault(t, orig_key)
 
 ALL_TRANSLATIONS = list(REVERSE_INDEX.keys())
 
-# Фразеологизмы: ключи словаря из нескольких слов
 PHRASE_INDEX = {}    # "как дела" -> оригинальный ключ
 REVERSE_PHRASE = {}  # "Èjs veljanto" -> оригинальный ключ
 for norm_key, (orig_key, entry) in NORM_DICT.items():
@@ -214,6 +215,43 @@ for norm_key, (orig_key, entry) in NORM_DICT.items():
 
 ALL_PHRASES = list(PHRASE_INDEX.keys())
 ALL_REVERSE_PHRASES = list(REVERSE_PHRASE.keys())
+
+
+# ---------- Грамматика ----------
+
+def _grammar_token(entry, token):
+    return {"token": token, "found": True, "punct": False, "reverse": False,
+            "grammar": True, "corrected_from": None, "corrected_to": None,
+            "translation": as_text(entry["translation"]),
+            "pronunciation": entry.get("pronunciation", "")}
+
+
+# Каждое правило — функция: принимает (токены, позиция i) и либо
+# возвращает (часть ответа, сколько токенов съедено), либо None.
+GRAMMAR_RULES = [
+    def_ := None,  # placeholder, заменяется ниже
+]
+GRAMMAR_RULES = [
+    # «это + слово» -> Èjz'll. Если после «это» ничего нет или стоит
+    # пунктуация — правило не срабатывает, слово уходит в словарь.
+    lambda tokens, i: (
+        _grammar_token({"translation": "Èjz'll", "pronunciation": "[эйзль]"},
+                       tokens[i]),
+        1
+    )
+    if tokens[i].lower() == "это" and i + 1 < len(tokens)
+       and not _is_punct_static(tokens[i + 1])
+    else None,
+]
+
+
+def apply_grammar(tokens, i):
+    """Пробует грамматические правила на позиции i. Возвращает (part, skip) или None."""
+    for rule in GRAMMAR_RULES:
+        result = rule(tokens, i)
+        if result is not None:
+            return result
+    return None
 
 
 # ---------- Поиск ----------
@@ -230,7 +268,6 @@ def best_match(word):
 
 
 def best_phrase_match(phrase):
-    """Нечёткий поиск по фразам — на случай опечатки во фразеологизме."""
     m = get_close_matches(phrase, ALL_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
     if m:
         return PHRASE_INDEX[m[0]], False
@@ -240,10 +277,11 @@ def best_phrase_match(phrase):
     return None, False
 
 
-def entry_part(entry, reverse, corrected_from=None, corrected_to=None):
+def entry_part(entry, reverse, corrected_from=None, corrected_to=None, grammar=False):
     return {
         "found": True,
         "reverse": reverse,
+        "grammar": grammar,
         "translation": as_text(entry["translation"]),
         "pronunciation": entry.get("pronunciation", ""),
         "corrected_from": corrected_from,
@@ -275,9 +313,12 @@ def is_punct(token):
     return not re.search(r"[\w'’\-]", token, re.UNICODE)
 
 
+def _is_punct_static(token):
+    return not re.search(r"[\w'’\-]", token, re.UNICODE)
+
+
 def translate_phrase(word):
-    """Перевод фразы: сначала ищем самые длинные фразеологизмы,
-    потом переводим по словам, в крайнем случае исправляем всю фразу целиком."""
+    """Перевод фразы: грамматика -> фразеологизмы -> слова -> автозамена фразы."""
     tokens = TOKEN_RE.findall(word)
     parts = []
     i = 0
@@ -286,12 +327,20 @@ def translate_phrase(word):
         if is_punct(tokens[i]):
             parts.append({"token": tokens[i], "found": True, "punct": True,
                           "translation": tokens[i], "reverse": False,
+                          "grammar": False,
                           "corrected_from": None, "corrected_to": None,
                           "pronunciation": ""})
             i += 1
             continue
 
-        # Максимальная цепочка подряд идущих слов (пунктуация её разрывает)
+        # 0) Грамматические правила — раньше всего остального
+        g = apply_grammar(tokens, i)
+        if g is not None:
+            parts.append(g[0])
+            i += g[1]
+            continue
+
+        # Максимальная цепочка подряд идущих слов
         run_end = i
         while run_end < len(tokens) and not is_punct(tokens[run_end]):
             run_end += 1
@@ -327,11 +376,12 @@ def translate_phrase(word):
                 found_any = True
             else:
                 parts.append({"token": tokens[i + k], "found": False,
-                              "punct": False, "corrected_from": None,
+                              "punct": False, "grammar": False,
+                              "corrected_from": None,
                               "corrected_to": None, "reverse": False,
                               "translation": "", "pronunciation": ""})
 
-        # 3) Если ни одно слово не нашлось — пробуем всю фразу целиком с автозаменой
+        # 3) Если ни одно слово не нашлось — пробуем всю фразу целиком
         if not found_any and len(run) >= 2:
             match, rev = best_phrase_match(" ".join(run))
             if match:
@@ -361,7 +411,6 @@ def translate():
     if not word:
         return jsonify({"found": False, "word": ""})
 
-    # Фраза — если после разбора больше одного токена (учитываем и пунктуацию)
     if len(TOKEN_RE.findall(word)) > 1:
         return jsonify(translate_phrase(word))
 
@@ -375,4 +424,4 @@ def translate():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
- 
+     
