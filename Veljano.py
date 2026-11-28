@@ -1,6 +1,5 @@
 from flask import Flask, render_template_string, request, jsonify
 from collections import Counter, defaultdict
-from difflib import SequenceMatcher
 import urllib.request
 import re
 import os
@@ -17,7 +16,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (Line-Match)</title>
+<title>Нейро-переводчик Veljano AI (v6.0 Ultimate)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -36,8 +35,8 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Нейро-переводчик (Line-Match)</h2>
-    <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
+    <h2 style="margin-top:0; color:#333;">Переводчик v6.0</h2>
+    <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
   </div>
@@ -52,19 +51,15 @@ HTML = r"""
     
     try {
       const r = await fetch('/api/translate', {
-        method: 'POST', 
-        headers: {'Content-Type': 'application/json'}, 
-        body: JSON.stringify({word: w})
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({word: w})
       });
-      if (!r.ok) throw new Error('Ошибка сервера: ' + r.status);
-      
       const d = await r.json();
       let html = `<div class="word">${d.translation}</div>`;
       if (d.warning) html += `<div class="warning">⚠️ ${d.warning}</div>`;
       html += `<div class="source">Источник: ${d.source}</div>`;
       res.innerHTML = html;
     } catch (err) {
-      res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>`;
+      res.innerHTML = `<div style="color:red;">Сбой: ${err.message}</div>`;
     }
   }
 </script>
@@ -73,10 +68,11 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-CORPUS_PHRASES = {}                       # Точные предложения
-STRICT_DICTIONARY = {}                    # Одиночные слова
-WORD_ALIGNMENT = defaultdict(Counter)     # {ru_word: Counter(vel_word)} - позиции
-CONTEXT_MEMORY = defaultdict(Counter)     # {ru_word|left|right: Counter(vel_word)} - контекст
+PHRASE_DICT = {}                        # 100% точные фразы и предложения
+STRICT_DICT = {}                        # 100% точные одиночные слова
+WORD_ALIGNMENT = defaultdict(Counter)   # Позиции (слово -> слово)
+CONTEXT_MEMORY = defaultdict(Counter)   # Контекст (слово|слева|справа -> слово)
+GENERATED_NGRAMS = defaultdict(Counter) # Сгенерированные фразы (2,3,4 слова)
 
 def clean_text(text):
     text = text.lower().replace('ё', 'е')
@@ -85,97 +81,94 @@ def clean_text(text):
 def tokenize(text):
     return re.findall(r"[\w'’]+", text.lower())
 
-def parse_corpus_text(text):
-    """Извлекает блоки, сохраняя структуру строк"""
+# ─────────────────────────── ПАРСЕР СТРОК ───────────────────────────
+def parse_corpus_lines(text):
+    """Строгий построчный парсер (1=1, 2=2)"""
     blocks = []
-    # Ищем номера блоков (1), 2) и т.д.)
-    positions = [(m.group(1), m.start(), m.end()) for m in re.finditer(r"^\s*(\d+)\)\s*$", text, re.MULTILINE)]
-    for idx, (_num, _start, body_start) in enumerate(positions):
-        body_end = positions[idx + 1][1] if idx + 1 < len(positions) else len(text)
-        body = text[body_start:body_end]
+    # Ищем блоки вида "1)", "2)" и т.д.
+    parts = re.split(r"^\s*(\d+)\)\s*$", text, flags=re.MULTILINE)
+    
+    for i in range(1, len(parts), 2):
+        block_num = parts[i]
+        block_text = parts[i+1]
         
-        # Собираем многострочные тексты
         ru_lines = []
         vel_lines = []
+        current_lang = None
         
-        current_target = None
-        for line in body.splitlines():
-            m = re.match(r"^\s*(ru|vel)\s*:\s*(.*)$", line, re.IGNORECASE)
+        for line in block_text.splitlines():
+            line = line.strip()
+            if not line: continue
+            
+            m = re.match(r"^(ru|vel)\s*:\s*(.*)$", line, re.IGNORECASE)
             if m:
-                key = m.group(1).lower()
+                current_lang = m.group(1).lower()
                 content = m.group(2).strip()
-                if key == "ru":
-                    current_target = ru_lines
-                    current_target.append(content)
-                elif key == "vel":
-                    current_target = vel_lines
-                    current_target.append(content)
-            elif current_target is not None and line.strip():
-                # Если это продолжение строки (без ru:/vel:), добавляем к текущему блоку
-                current_target.append(line.strip())
-                
-        blocks.append({"ru_lines": ru_lines, "vel_lines": vel_lines})
+                if current_lang == "ru":
+                    ru_lines.append(content)
+                elif current_lang == "vel":
+                    vel_lines.append(content)
+            else:
+                # Если это продолжение строки без префикса (например, перенос текста)
+                if current_lang == "ru" and ru_lines:
+                    ru_lines[-1] += " " + line
+                elif current_lang == "vel" and vel_lines:
+                    vel_lines[-1] += " " + line
+                    
+        if ru_lines and vel_lines:
+            blocks.append({"ru": ru_lines, "vel": vel_lines})
     return blocks
 
-def load_corpus_line_by_line():
-    print("[Line-Match] Загрузка базы...")
+# ─────────────────────────── ОБУЧЕНИЕ (ПУНКТ 4) ───────────────────────────
+def train_engine():
+    print("[NLP] Запуск предварительного обучения...")
     for url in CORPUS_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
-            blocks = parse_corpus_text(text)
+            blocks = parse_corpus_lines(text)
             
             for block in blocks:
-                ru_lines = block["ru_lines"]
-                vel_lines = block["vel_lines"]
-                
-                # ЖЕСТКОЕ ВЫРАВНИВАНИЕ: Берем строку 1 из ru и строку 1 из vel
-                for ru_line, vel_line in zip(ru_lines, vel_lines):
+                # Строгое сопоставление строк: 1-я с 1-й, 2-я со 2-й
+                for r_line, v_line in zip(block["ru"], block["vel"]):
+                    c_r = clean_text(r_line)
+                    if not c_r: continue
                     
-                    # Разбиваем каждую строку на предложения
-                    ru_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', ru_line) if s.strip()]
-                    vel_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', vel_line) if s.strip()]
+                    # ПУНКТ 1: Сохраняем 100% совпадение строки
+                    PHRASE_DICT[c_r] = v_line
                     
-                    # Если предложений поровну, сохраняем их как точные фразы
-                    if len(ru_sents) == len(vel_sents):
-                        for r_sent, v_sent in zip(ru_sents, vel_sents):
-                            c_r = clean_text(r_sent)
-                            if c_r:
-                                CORPUS_PHRASES[c_r] = v_sent
-                                
-                                # Позиционный и контекстный анализ
-                                r_words = tokenize(r_sent)
-                                v_words = tokenize(v_sent)
-                                
-                                # Если кол-во слов совпадает (1=1, 2=2)
-                                if len(r_words) == len(v_words):
-                                    for i, (rw, vw) in enumerate(zip(r_words, v_words)):
-                                        # Одиночные слова
-                                        if len(r_words) == 1:
-                                            STRICT_DICTIONARY[rw] = v_sent
-                                            
-                                        # Позиции
-                                        WORD_ALIGNMENT[rw][vw] += 1
-                                        
-                                        # Контекст
-                                        left = r_words[i-1] if i > 0 else ""
-                                        right = r_words[i+1] if i < len(r_words)-1 else ""
-                                        CONTEXT_MEMORY[f"{rw}|{left}|{right}"][vw] += 1
-                    else:
-                        # Если предложений не поровну, сохраняем всю строку целиком
-                        c_r = clean_text(ru_line)
-                        if c_r:
-                            CORPUS_PHRASES[c_r] = vel_line
+                    r_words = tokenize(r_line)
+                    v_words = tokenize(v_line)
+                    
+                    # ПУНКТ 2: Позиционный анализ (3-е = 3-му)
+                    if len(r_words) == len(v_words):
+                        for i, (rw, vw) in enumerate(zip(r_words, v_words)):
+                            WORD_ALIGNMENT[rw][vw] += 1
                             
-            print(f"[Line-Match] Обучение завершено. Фраз: {len(CORPUS_PHRASES)}")
+                            # Запоминаем контекст (соседей)
+                            left = r_words[i-1] if i > 0 else ""
+                            right = r_words[i+1] if i < len(r_words)-1 else ""
+                            CONTEXT_MEMORY[f"{rw}|{left}|{right}"][vw] += 1
+                            
+                    # ПУНКТ 4: Генерируем все возможные фразы (N-граммы) заранее
+                    # Чтобы потом не искать по словам, а брать готовые куски
+                    for n in (2, 3, 4):
+                        for i in range(len(r_words) - n + 1):
+                            r_chunk = " ".join(r_words[i:i+n])
+                            # Если кол-во слов совпадает, берем кусок из вэльянского
+                            if i+n <= len(v_words):
+                                v_chunk = " ".join(v_words[i:i+n])
+                                GENERATED_NGRAMS[r_chunk][v_chunk] += 1
+                                
+            print(f"[NLP] Обучение завершено. Фраз: {len(PHRASE_DICT)}, N-грамм: {len(GENERATED_NGRAMS)}")
             return True
         except Exception as e:
-            print(f"[Line-Match] ОШИБКА: {e}")
+            print(f"[NLP] ОШИБКА: {e}")
     return False
 
-IS_LOADED = load_corpus_line_by_line()
+IS_LOADED = train_engine()
 
-# ─────────────────────────── ПЕРЕВОД ───────────────────────────
+# ─────────────────────────── ЛОГИКА ПЕРЕВОДА ───────────────────────────
 _DICT_CACHE = None
 
 def _get_dict():
@@ -191,21 +184,56 @@ def _get_dict():
     return _DICT_CACHE
 
 def translate_word_smart(word, left_word="", right_word=""):
-    # 1. Строгий словарь (одиночные слова)
-    if word in STRICT_DICTIONARY: return STRICT_DICTIONARY[word]
-    # 2. Словарь Python
+    """Перевод слова с учетом позиции и контекста"""
+    if word in STRICT_DICT: return STRICT_DICT[word]
     if word in _get_dict(): return _get_dict()[word]
     
-    # 3. Контекстный поиск
     ctx_key = f"{word}|{left_word}|{right_word}"
-    if ctx_key in CONTEXT_MEMORY:
-        return CONTEXT_MEMORY[ctx_key].most_common(1)[0][0]
-        
-    # 4. Позиционный поиск (самый частый)
-    if word in WORD_ALIGNMENT:
-        return WORD_ALIGNMENT[word].most_common(1)[0][0]
-        
+    if ctx_key in CONTEXT_MEMORY: return CONTEXT_MEMORY[ctx_key].most_common(1)[0][0]
+    if word in WORD_ALIGNMENT: return WORD_ALIGNMENT[word].most_common(1)[0][0]
+    
     return word
+
+# ─────────────────────────── ПУНКТ 3: РАЗБИЕНИЕ ───────────────────────────
+def split_and_find(words):
+    """
+    Разбивает фразу на 2, 3, 4... части, чтобы найти максимально длинные совпадения.
+    """
+    n = len(words)
+    result_parts = []
+    i = 0
+    
+    while i < n:
+        matched = False
+        
+        # 1. Проверяем точное совпадение целой фразы (если это конец строки)
+        whole_phrase = " ".join(words[i:])
+        if whole_phrase in PHRASE_DICT:
+            result_parts.append(PHRASE_DICT[whole_phrase])
+            break
+            
+        # 2. Пытаемся найти самые длинные куски (сначала по 4 слова, потом 3, 2, 1)
+        for length in range(min(4, n - i), 0, -1):
+            chunk = " ".join(words[i:i+length])
+            
+            # Ищем в сохраненных N-граммах (пункт 4)
+            if chunk in GENERATED_NGRAMS:
+                best_v = GENERATED_NGRAMS[chunk].most_common(1)[0][0]
+                result_parts.append(best_v)
+                i += length
+                matched = True
+                break
+                
+        if matched:
+            continue
+            
+        # 3. Если куска нет, переводим слово с контекстом (пункт 2)
+        left_w = words[i-1] if i > 0 else ""
+        right_w = words[i+1] if i < n-1 else ""
+        result_parts.append(translate_word_smart(words[i], left_w, right_w))
+        i += 1
+        
+    return " ".join(result_parts)
 
 def translate_logic(query):
     raw = query.strip()
@@ -214,37 +242,18 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
-    # 1. ТОЧНАЯ ФРАЗА
-    if q_clean in CORPUS_PHRASES:
-        return {"translation": CORPUS_PHRASES[q_clean], "source": "100% Точная фраза"}
+    # ── ПУНКТ 1: 100% ТОЧНАЯ ФРАЗА ──
+    if q_clean in PHRASE_DICT:
+        return {"translation": PHRASE_DICT[q_clean], "source": "100% Точная фраза"}
 
-    # 2. ДИНАМИЧЕСКАЯ СБОРКА ИЗ КУСКОВ (Если точной фразы нет)
+    # ── ПУНКТ 3: РАЗБИЕНИЕ ДЛИННОЙ ФРАЗЫ ──
     words = tokenize(raw)
-    result_parts = []
-    i = 0
+    final_translation = split_and_find(words)
     
-    while i < len(words):
-        matched = False
-        # Ищем самый длинный кусок (до 4 слов), который есть в базе
-        for length in range(min(4, len(words) - i), 0, -1):
-            chunk = " ".join(words[i:i+length])
-            if chunk in CORPUS_PHRASES:
-                result_parts.append(CORPUS_PHRASES[chunk])
-                i += length
-                matched = True
-                break
-                
-        if not matched:
-            # Если куска нет, переводим слово с контекстом
-            left_w = words[i-1] if i > 0 else ""
-            right_w = words[i+1] if i < len(words)-1 else ""
-            result_parts.append(translate_word_smart(words[i], left_w, right_w))
-            i += 1
-
     return {
-        "translation": " ".join(result_parts),
-        "source": "Сборка из строк (Line-Match)",
-        "warning": "Фраза собрана по кускам."
+        "translation": final_translation,
+        "source": "Сборка по частям (N-граммы)",
+        "warning": "Точного совпадения нет, фраза собрана по кускам."
     }
 
 @app.route("/")
