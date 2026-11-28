@@ -1,15 +1,8 @@
 from flask import Flask, render_template_string, request, jsonify
 import os
+from dictionary import DICTIONARY
 
 app = Flask(__name__)
-
-# Словарь перевода
-DICTIONARY = {
-    "привет": {"translation": "vejl", "pronunciation": "vəjl"},
-    "пока": {"translation": "ajo", "pronunciation": "ˈaˌjo"},
-    "спасибо": {"translation": "djanke", "pronunciation": "ˈdjanˌke"},
-    
-}
 
 HTML = """
 <!DOCTYPE html>
@@ -137,7 +130,8 @@ HTML = """
 
     <div class="result" id="result"></div>
 
-
+    <p class="hint">Доступно: <code>привет</code>, <code>пока</code></p>
+  </div>
 
 <script>
   async function doTranslate() {
