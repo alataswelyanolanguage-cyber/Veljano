@@ -1,5 +1,6 @@
 from flask import Flask, render_template_string, request, jsonify
 from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 import urllib.request
 import re
 import os
@@ -29,6 +30,7 @@ HTML = r"""
   .result.show { display: block; }
   .word { font-size: 24px; font-weight: bold; color: #764ba2; white-space: pre-wrap; }
   .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
+  .warning { color: #d97706; font-weight: bold; font-size: 13px; margin-top: 5px; }
 </style>
 </head>
 <body>
@@ -57,7 +59,10 @@ HTML = r"""
       if (!r.ok) throw new Error('Ошибка сервера: ' + r.status);
       
       const d = await r.json();
+      let warningHtml = d.warning ? `<div class="warning">⚠️ ${d.warning}</div>` : '';
+      
       res.innerHTML = `<div class="word">${d.translation}</div>
+                       ${warningHtml}
                        <div class="source">Источник: ${d.source}</div>`;
     } catch (err) {
       res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>`;
@@ -77,9 +82,11 @@ CORPUS_CONTEXT = defaultdict(list)
 CORPUS_RU_STEMS = defaultdict(Counter)
 CORPUS_RU_ENDINGS = defaultdict(Counter)
 
+# Список всех фраз (чтобы быстро искать по ним нечеткие совпадения)
+ALL_RU_PHRASES = []
+
 
 def _norm_ru(text: str) -> str:
-    # Убираем пунктуацию, оставляем только буквы и пробелы
     return re.sub(r"[^\w\s]", "", text.lower()).strip()
 
 
@@ -108,10 +115,6 @@ def parse_corpus_text(text):
 
 
 def _align_words(ru_words, vel_words):
-    """
-    Выравнивает слова. Теперь предполагается, что на вход приходят
-    уже очищенные списки слов (без знаков препинания).
-    """
     if len(ru_words) == len(vel_words):
         return list(zip(ru_words, vel_words))
     pairs = []
@@ -143,7 +146,7 @@ def extract_stem(word: str, length: int = 3) -> str:
 
 
 def load_corpus():
-    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS
+    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS, ALL_RU_PHRASES
     CORPUS_BLOCKS = []
     CORPUS_VOCAB = defaultdict(Counter)
     CORPUS_PHRASES = {}
@@ -151,6 +154,7 @@ def load_corpus():
     CORPUS_CONTEXT = defaultdict(list)
     CORPUS_RU_STEMS = defaultdict(Counter)
     CORPUS_RU_ENDINGS = defaultdict(Counter)
+    ALL_RU_PHRASES = []
     loaded = 0
 
     for url in CORPUS_URLS:
@@ -162,24 +166,21 @@ def load_corpus():
             for b in blocks:
                 CORPUS_BLOCKS.append(b)
                 ru_clean = _norm_ru(b["ru"])
-                
-                # Очищаем вэльянский текст от пунктуации для корректного разбиения
-                vel_clean = re.sub(r"[^\w\s'’]", "", b["vel"].strip()) 
+                vel_clean = re.sub(r"[^\w\s'’]", "", b["vel"].strip())
                 
                 if not ru_clean or not vel_clean:
                     continue
 
-                CORPUS_PHRASES[ru_clean] = b["vel"].strip() # В фразах оставляем оригинальную пунктуацию
+                CORPUS_PHRASES[ru_clean] = b["vel"].strip()
+                ALL_RU_PHRASES.append(ru_clean)
                 
                 ru_words = ru_clean.split()
                 vel_words = vel_clean.split()
-                
                 pairs = _align_words(ru_words, vel_words)
 
                 for rw, vw in pairs:
                     if rw and vw:
                         CORPUS_VOCAB[rw][vw] += 1
-                        
                         r_stem = extract_stem(rw, 3)
                         if len(rw) > 3 and len(vw) > 3:
                             v_stem = extract_stem(vw, 3)
@@ -219,7 +220,6 @@ def load_corpus():
 
     return loaded, len(CORPUS_BLOCKS)
 
-# Загружаем при старте
 try:
     load_corpus()
 except Exception as e:
@@ -236,7 +236,6 @@ def _get_dict():
             from dictionary import DICTIONARY
             _DICT_CACHE = {}
             for k, v in DICTIONARY.items():
-                # Очищаем ключи словаря от мусора на всякий случай
                 clean_k = re.sub(r"[^\w\s]", "", k.lower()).strip()
                 if isinstance(v, dict):
                     _DICT_CACHE[clean_k] = v.get("translation", str(v))
@@ -272,13 +271,13 @@ def translate_logic(query):
     if not raw:
         return {"translation": "", "source": ""}
 
-    # Нормализуем введенный текст: убираем тире, кавычки и т.д.
     q_clean = _norm_ru(raw)
     if not q_clean:
         return {"translation": raw, "source": "Нет букв"}
 
     words = q_clean.split()
     
+    # ── 1. ПЕРЕВОД ОДНОГО СЛОВА ──
     if len(words) == 1:
         w = words[0]
         
@@ -296,11 +295,39 @@ def translate_logic(query):
             
         return {"translation": "Не найдено", "source": "Нет данных"}
 
-    # Для фраз тоже проверяем совпадение
+    # ── 2. ТОЧНАЯ ФРАЗА ──
     if q_clean in CORPUS_PHRASES:
         return {"translation": CORPUS_PHRASES[q_clean],
                 "source": "База текстов (точная фраза)"}
 
+    # ── 3. НЕЧЁТКИЙ ПОИСК ФРАЗ (Fuzzy Match) ──
+    # Если точной фразы нет, ищем похожие в зависимости от порога
+    thresholds = [
+        (0.9, "База текстов (нечёткий поиск 0.9)", "Перевод найден по высокому сходству."),
+        (0.7, "База текстов (нечёткий поиск 0.7)", "Перевод может быть неточным (среднее сходство)."),
+        (0.3, "База текстов (нечёткий поиск 0.3)", "⚠️ ВНИМАНИЕ: Найдено лишь отдалённое сходство. Перевод может быть ОЧЕНЬ неточным!")
+    ]
+
+    for threshold, source_name, warning_msg in thresholds:
+        best_match = None
+        best_ratio = 0.0
+        
+        # Ищем по всем сохраненным фразам
+        for ru_phrase in ALL_RU_PHRASES:
+            # SequenceMatcher вычисляет схожесть от 0.0 до 1.0
+            ratio = SequenceMatcher(None, q_clean, ru_phrase).ratio()
+            if ratio >= threshold and ratio > best_ratio:
+                best_ratio = ratio
+                best_match = ru_phrase
+                
+        if best_match:
+            return {
+                "translation": CORPUS_PHRASES[best_match],
+                "source": f"{source_name} | Совпадение: {int(best_ratio*100)}%",
+                "warning": warning_msg if threshold < 0.9 else ""
+            }
+
+    # ── 4. СМЕШАННЫЙ АНАЛИЗ (СЛОВА + N-ГРАММЫ) ──
     result_tokens = []
     i = 0
     n_words = len(words)
@@ -365,7 +392,7 @@ def translate_logic(query):
     else:
         source = "Смешанный анализ (словарь + частотность)"
         
-    return {"translation": " ".join(result_tokens), "source": source}
+    return {"translation": " ".join(result_tokens), "source": source, "warning": ""}
 
 
 @app.route("/")
