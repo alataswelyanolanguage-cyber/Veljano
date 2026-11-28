@@ -11,6 +11,7 @@ HTML = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Мини-переводчик</title>
+<script src="https://jsdelivr.net"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -63,7 +64,7 @@ HTML = """
   input[type="text"]:focus {
     border-color: #667eea;
   }
-  button {
+  .btn-main {
     width: 100%;
     padding: 14px;
     margin-top: 16px;
@@ -76,8 +77,8 @@ HTML = """
     cursor: pointer;
     transition: transform 0.1s, box-shadow 0.2s;
   }
-  button:hover { box-shadow: 0 8px 20px rgba(102,126,234,0.4); }
-  button:active { transform: scale(0.98); }
+  .btn-main:hover { box-shadow: 0 8px 20px rgba(102,126,234,0.4); }
+  .btn-main:active { transform: scale(0.98); }
   .result {
     margin-top: 24px;
     padding: 20px;
@@ -92,48 +93,139 @@ HTML = """
     font-size: 28px;
     font-weight: 700;
     color: #764ba2;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
+  }
+  .pronunciation-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
   }
   .pronunciation {
     font-size: 16px;
     color: #888;
     font-style: italic;
   }
+  .btn-speak {
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #667eea;
+    background: #eaeefe;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-speak:hover { background: #dce2fc; }
+  .btn-speak:active { transform: scale(0.96); }
   .error {
     color: #e53e3e;
     font-weight: 600;
     text-align: center;
-  }
-  .hint {
-    margin-top: 20px;
-    font-size: 12px;
-    color: #aaa;
-    text-align: center;
-  }
-  .hint code {
-    background: #f0f0f0;
-    padding: 2px 6px;
-    border-radius: 4px;
-    color: #666;
   }
 </style>
 </head>
 <body>
   <div class="card">
     <h1>🔤 Мини-переводчик</h1>
-    <p class="subtitle">Русский → Вейлский (демо)</p>
+    <p class="subtitle">Русский / English → Вейлский</p>
 
     <label for="word">Введите слово</label>
-    <input type="text" id="word" placeholder="Например: Привет" autocomplete="off" autofocus>
+    <input type="text" id="word" placeholder="Например: Привет или Hello" autocomplete="off" autofocus>
 
-    <button onclick="doTranslate()">Перевести</button>
+    <button class="btn-main" onclick="doTranslate()">Перевести</button>
 
     <div class="result" id="result"></div>
-
-    <p class="hint">Доступно: <code>привет</code>, <code>пока</code></p>
   </div>
 
 <script>
+  let currentIPA = '';
+  let engineReady = false;
+
+  // Загрузка ядра и базового фонетического профиля eSpeak
+  if (typeof meSpeak !== 'undefined') {
+    meSpeak.loadConfig("https://jsdelivr.net");
+    meSpeak.loadVoice("https://jsdelivr.net", () => {
+      engineReady = true;
+    });
+  }
+
+  // Полная таблица конвертации стандарта МФА (IPA) -> фонемы eSpeak
+  const IPA_TO_ESPEAK = [
+    // Дифтонги и трифтонги (идут первыми, чтобы не разбиваться на одиночные гласные)
+    ['aʊ̯', 'aU'], ['aʊ', 'aU'], ['əʊ̯', '@U'], ['əʊ', '@U'], ['oʊ̯', 'oU'], ['oʊ', 'oU'],
+    ['aɪ̯', 'aI'], ['aɪ', 'aI'], ['eɪ̯', 'eI'], ['eɪ', 'eI'], ['ɔɪ̯', 'OI'], ['ɔɪ', 'OI'],
+    ['ɪə̯', 'I@'], ['ɪə', 'I@'], ['eə̯', 'e@'], ['eə', 'e@'], ['ʊə̯', 'U@'], ['ʊə', 'U@'],
+
+    // Аффрикаты
+    ['tʃ', 'tS'], ['t͡ʃ', 'tS'], ['dʒ', 'dZ'], ['d͡ʒ', 'dZ'],
+    ['ts', 'ts'], ['t͡s', 'ts'], ['dz', 'dz'], ['d͡z', 'dz'],
+    ['tɕ', 'tS;'], ['dʑ', 'dZ;'], ['pf', 'pf'], ['kx', 'kx'],
+
+    // Согласные: губно-губные и губно-зубные
+    ['ɸ', 'p\\'], ['β', 'B'], ['ɱ', 'm'], ['ʋ', 'v\\'], ['ⱱ', 'v'],
+
+    // Согласные: зубные, альвеолярные и постальвеолярные
+    ['θ', 'T'], ['ð', 'D'], ['ɾ', 'R'], ['ɽ', 'r.'], ['ɹ', 'r'], ['ɻ', 'r.'],
+    ['ɬ', 'K'], ['ɮ', 'K\''], ['ʃ', 'S'], ['ʒ', 'Z'], ['ʂ', 's.'], ['ʐ', 'z.'],
+    ['ʈ', 't.'], ['ɖ', 'd.'], ['ɳ', 'n.'], ['ɭ', 'l.'],
+
+    // Согласные: палатальные, велярные, увулярные, фарингальные и глоттальные
+    ['c', 'c'], ['ɟ', 'J\\'], ['ç', 'C'], ['ʝ', 'j\\'], ['ɲ', 'n^'], ['ʎ', 'l^'],
+    ['ɡ', 'g'], ['ŋ', 'N'], ['x', 'x'], ['ɣ', 'Q'], ['ɰ', 'w'], ['ʟ', 'L'],
+    ['q', 'q'], ['ɢ', 'G\\'], ['ɴ', 'N\"'], ['ʀ', 'R\"'], ['χ', 'X'], ['ʁ', 'R'],
+    ['ħ', 'H\\'], ['ʕ', '?\\'], ['ʔ', '?'], ['ɦ', 'h\\'], ['ʍ', 'W'],
+
+    // Гласные (все ряды и подъемы таблицы МФА)
+    ['i', 'i'], ['y', 'y'], ['ɨ', 'i\"'], ['ʉ', 'u\"'], ['ɯ', 'u-'], ['u', 'u'],
+    ['ɪ', 'I'], ['ʏ', 'Y'], ['ʊ', 'U'],
+    ['e', 'e'], ['ø', 'Y'], ['ɘ', '@'], ['ɵ', '8'], ['ɤ', 'o-'], ['o', 'o'],
+    ['ə', '@'],
+    ['ɛ', 'E'], ['œ', 'W'], ['ɜ', '3'], ['ɞ', '3\"'], ['ʌ', 'V'], ['ɔ', 'O'],
+    ['æ', '{'], ['ɐ', '6'],
+    ['a', 'a'], ['ɶ', '&'], ['ɑ', 'A'], ['ɒ', 'Q'],
+
+    // Ударения, долгота, диакритика и модификаторы
+    ['ˈ', '\''], ['ˌ', ','],
+    ['ː', ':'], ['ˑ', ':'],
+    ['ʲ', ';'], ['ʷ', 'w'], ['ʰ', 'h'], ['ˠ', 'Q'], ['ˤ', '?\\'],
+    ['̃', '~'], ['̩', '='], ['̯', ''], ['͡', ''], ['͜', '']
+  ];
+
+  function ipaToEspeakPhonemes(ipa) {
+    // Берем первый вариант транскрипции, если через / или , указано несколько
+    let text = ipa.split('/')[0].split(',')[0];
+    text = text.replace(/[\[\]()]/g, '').trim();
+
+    // Последовательно заменяем все символы МФА по полной таблице
+    for (const [ipaSymbol, espeakCode] of IPA_TO_ESPEAK) {
+      text = text.split(ipaSymbol).join(espeakCode);
+    }
+
+    // Двойные квадратные скобки включают в eSpeak режим чистого чтения фонем МФА
+    return "[[" + text + "]]";
+  }
+
+  function speakIPA() {
+    if (!currentIPA) return;
+
+    if (!engineReady || typeof meSpeak === 'undefined') {
+      alert('Фонетический движок загружается, попробуйте через пару секунд');
+      return;
+    }
+
+    const phonemeString = ipaToEspeakPhonemes(currentIPA);
+    meSpeak.speak(phonemeString, {
+      speed: 135,
+      pitch: 45
+    });
+  }
+
   async function doTranslate() {
     const input = document.getElementById('word');
     const result = document.getElementById('result');
@@ -155,11 +247,16 @@ HTML = """
       result.className = 'result show';
 
       if (data.found) {
+        currentIPA = data.pronunciation;
         result.innerHTML = `
           <div class="translation">${data.translation}</div>
-          <div class="pronunciation">[${data.pronunciation}]</div>
+          <div class="pronunciation-row">
+            <div class="pronunciation">[${data.pronunciation}]</div>
+            <button type="button" class="btn-speak" onclick="speakIPA()">🔊 Озвучить МФА</button>
+          </div>
         `;
       } else {
+        currentIPA = '';
         result.innerHTML = `<p class="error">Слово «${word}» пока нет в словаре 😔</p>`;
       }
     } catch (e) {
@@ -197,4 +294,4 @@ def translate():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
-    
+ 
