@@ -1,13 +1,19 @@
 from flask import Flask, render_template_string, request, jsonify
 from difflib import get_close_matches
+from collections import Counter, defaultdict
+from urllib.request import urlopen, Request
 import re
 import os
+
 from dictionary import DICTIONARY
 
 app = Flask(__name__)
-
 FUZZY_CUTOFF = 0.6
-MAX_SUGGESTIONS = 1
+
+# Ваша ссылка на файл с текстом
+CORPUS_URLS = [
+    "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
+]
 
 HTML = r"""
 <!DOCTYPE html>
@@ -15,178 +21,80 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Переводчик — Вэльянский язык</title>
+<title>Veljano</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-  }
-  .card {
-    background: #fff;
-    border-radius: 20px;
-    padding: 40px;
-    width: 100%;
-    max-width: 480px;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-  }
-  h1 { font-size: 24px; color: #333; margin-bottom: 8px; text-align: center; }
-  .subtitle { text-align: center; color: #888; font-size: 14px; margin-bottom: 28px; }
-  label {
-    display: block; font-size: 13px; color: #555; font-weight: 600;
-    margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;
-  }
-  input[type="text"] {
-    width: 100%; padding: 14px 16px; font-size: 16px;
-    border: 2px solid #e0e0e0; border-radius: 12px; outline: none;
-    transition: border-color 0.2s;
-  }
-  input[type="text"]:focus { border-color: #667eea; }
-  .btn-main {
-    width: 100%; padding: 14px; margin-top: 16px; font-size: 16px; font-weight: 600;
-    color: #fff; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    border: none; border-radius: 12px; cursor: pointer;
-    transition: transform 0.1s, box-shadow 0.2s;
-  }
-  .btn-main:hover { box-shadow: 0 8px 20px rgba(102,126,234,0.4); }
-  .btn-main:active { transform: scale(0.98); }
-  .result {
-    margin-top: 24px; padding: 20px; background: #f7f8ff;
-    border-radius: 12px; min-height: 80px; display: none;
-  }
-  .result.show { display: block; animation: fadeIn 0.3s; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px);} to { opacity: 1; transform: translateY(0);} }
-  .translation {
-    font-size: 28px; font-weight: 700; color: #764ba2;
-    margin-bottom: 8px; word-break: break-word;
-  }
-  .pronunciation { font-size: 16px; color: #888; font-style: italic; }
-  .reverse-tag, .grammar-tag {
-    display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 600;
-    color: #667eea; background: #eef0ff; border-radius: 8px; padding: 4px 10px;
-  }
-  .grammar-tag { color: #2f855a; background: #edf7ef; }
-  .correction { margin-top: 12px; font-size: 13px; color: #555; }
-  .correction b { color: #764ba2; }
-  .correction s { color: #aaa; }
-  .phrase-token { display: inline-block; margin: 0 8px 8px 0; vertical-align: top; }
-  .phrase-unknown { color: #e53e3e; }
-  .phrase-punct { color: #764ba2; }
-  .error { color: #e53e3e; font-weight: 600; text-align: center; }
+  body { font-family: sans-serif; background: #667eea; padding: 20px; display: flex; justify-content: center; }
+  .wrap { width: 100%; max-width: 600px; }
+  .tabs { display: flex; gap: 10px; margin-bottom: 10px; }
+  .tab { flex: 1; padding: 10px; background: #fff5; color: #fff; text-align: center; border-radius: 10px; cursor: pointer; }
+  .tab.active { background: #fff; color: #667eea; font-weight: bold; }
+  .card { background: #fff; padding: 20px; border-radius: 15px; }
+  input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; }
+  button { width: 100%; padding: 10px; background: #667eea; color: #fff; border: none; border-radius: 8px; cursor: pointer; margin-bottom: 10px; }
+  .result { margin-top: 10px; padding: 10px; background: #f0f0ff; border-radius: 8px; display: none; }
+  .result.show { display: block; }
+  pre { background: #222; color: #eee; padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>🔤 Переводчик Veljano</h1>
-    <p class="subtitle">Русский / English / 中文 → Вэльянский и обратно</p>
-
-    <label for="word">Введите слово или фразу</label>
-    <input type="text" id="word" placeholder="Например: Привет, hello или 你好" autocomplete="off" autofocus>
-
-    <button type="button" class="btn-main" onclick="doTranslate()">Перевести</button>
-
+<div class="wrap">
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab(0)">Переводчик</div>
+    <div class="tab" onclick="switchTab(1)">Анализ файла</div>
+  </div>
+  <div class="card" id="tab0">
+    <input type="text" id="word" placeholder="Введите слово...">
+    <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
   </div>
-
+  <div class="card hidden" id="tab1">
+    <button onclick="loadCorpus()">1. Загрузить текст</button>
+    <button onclick="runAnalysis()">2. Показать анализ</button>
+    <div id="status" style="margin-bottom:10px; font-size:14px;"></div>
+    <pre class="hidden" id="report"></pre>
+  </div>
+</div>
 <script>
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function switchTab(i) {
+    document.querySelectorAll('.tab').forEach((t, idx) => t.classList.toggle('active', i === idx));
+    document.getElementById('tab0').classList.toggle('hidden', i !== 0);
+    document.getElementById('tab1').classList.toggle('hidden', i !== 1);
   }
-
   async function doTranslate() {
-    const input = document.getElementById('word');
-    const result = document.getElementById('result');
-    const word = input.value.trim();
-
-    if (!word) {
-      result.className = 'result show';
-      result.innerHTML = '<p class="error">Введите слово</p>';
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/translate', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({word: word})
-      });
-      const data = await res.json();
-      result.className = 'result show';
-      result.innerHTML = render(data);
-    } catch (e) {
-      result.className = 'result show';
-      result.innerHTML = '<p class="error">Ошибка соединения</p>';
-    }
+    const w = document.getElementById('word').value;
+    const r = await fetch('/api/translate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({word:w})});
+    const d = await r.json();
+    const res = document.getElementById('result');
+    res.className = 'result show';
+    res.innerHTML = d.found ? `<b>${d.translation || d.parts.map(p=>p.translation).join(' ')}</b>` : 'Не найдено';
   }
-
-  function tokenHtml(p) {
-    if (p.punct) {
-      return `<div class="phrase-token phrase-punct">${escapeHtml(p.token)}</div>`;
-    }
-    if (p.found) {
-      const rev = p.reverse ? ' <span class="reverse-tag">обратный перевод</span>' : '';
-      const gram = p.grammar ? ' <span class="grammar-tag">грамматика</span>' : '';
-      return `<div class="phrase-token">
-        <span class="translation">${escapeHtml(p.translation)}</span>${gram}${rev}
-        <div class="pronunciation">[${escapeHtml(p.pronunciation)}]</div>
-      </div>`;
-    }
-    return `<div class="phrase-token phrase-unknown">${escapeHtml(p.token)}</div>`;
+  async function loadCorpus() {
+    document.getElementById('status').innerText = 'Загрузка...';
+    const r = await fetch('/api/corpus/load', {method:'POST'});
+    const d = await r.json();
+    document.getElementById('status').innerText = `Файлов: ${d.files_loaded}, Блоков: ${d.blocks}`;
   }
-
-  function render(data) {
-    if (data.mode === 'single') {
-      if (!data.found) {
-        return `<p class="error">Слово «${escapeHtml(data.word)}» пока нет в словаре 😔</p>`;
-      }
-      const rev = data.reverse ? '<span class="reverse-tag">обратный перевод</span>' : '';
-      const gram = data.grammar ? '<span class="grammar-tag">грамматика</span>' : '';
-      const fix = data.corrected_from
-        ? `<div class="correction"><s>${escapeHtml(data.corrected_from)}</s> → переводим как <b>${escapeHtml(data.corrected_to)}</b></div>` : '';
-      return `
-        <div class="translation">${escapeHtml(data.translation)}</div>
-        <div class="pronunciation">[${escapeHtml(data.pronunciation)}]</div>
-        ${gram}${rev}${fix}`;
-    }
-
-    if (data.mode === 'phrase') {
-      const tokens = data.parts.map(tokenHtml).join('');
-      const fixes = data.parts.filter(p => p.found && p.corrected_from)
-        .map(p => `<div class="correction"><s>${escapeHtml(p.corrected_from)}</s> → <b>${escapeHtml(p.corrected_to)}</b></div>`)
-        .join('');
-      if (data.found) return tokens + fixes;
-
-      return tokens +
-        `<div class="correction">Не знаю слов: ${data.parts.filter(p => !p.found && !p.punct).map(p => `«${escapeHtml(p.token)}»`).join(', ')}</div>`;
-    }
-
-    return '<p class="error">Что-то пошло не так</p>';
+  async function runAnalysis() {
+    document.getElementById('status').innerText = 'Анализ...';
+    const r = await fetch('/api/corpus/analyze', {method:'POST'});
+    const d = await r.json();
+    if (!d.ok) { document.getElementById('status').innerText = d.error; return; }
+    document.getElementById('status').innerText = 'Готово';
+    const rep = document.getElementById('report');
+    rep.innerText = d.report;
+    rep.classList.remove('hidden');
   }
-
-  document.getElementById('word').addEventListener('keypress', function(e) {
-    if (e.key === 'Enter') doTranslate();
-  });
 </script>
 </body>
 </html>
 """
 
-
 def as_text(value):
-    """Приводит translation к строке, даже если это список."""
     if isinstance(value, (list, tuple)):
         return " / ".join(str(x) for x in value)
     return str(value)
 
-
-# ---------- Индексы (строятся один раз при старте) ----------
-
-# Нормализованный словарь: "как" -> ("Как", {...})
 NORM_DICT = {}
 for key, entry in DICTIONARY.items():
     norm = " ".join(key.strip().lower().split())
@@ -194,7 +102,6 @@ for key, entry in DICTIONARY.items():
         NORM_DICT[norm] = (key, entry)
 
 ALL_KEYS = list(NORM_DICT.keys())
-
 REVERSE_INDEX = {}
 for norm_key, (orig_key, entry) in NORM_DICT.items():
     if " " not in norm_key:
@@ -203,9 +110,8 @@ for norm_key, (orig_key, entry) in NORM_DICT.items():
             REVERSE_INDEX.setdefault(t, orig_key)
 
 ALL_TRANSLATIONS = list(REVERSE_INDEX.keys())
-
-PHRASE_INDEX = {}    # "как дела" -> оригинальный ключ
-REVERSE_PHRASE = {}  # "Èjs veljanto" -> оригинальный ключ
+PHRASE_INDEX = {}
+REVERSE_PHRASE = {}
 for norm_key, (orig_key, entry) in NORM_DICT.items():
     if " " in norm_key:
         PHRASE_INDEX[norm_key] = orig_key
@@ -213,215 +119,148 @@ for norm_key, (orig_key, entry) in NORM_DICT.items():
         if t:
             REVERSE_PHRASE.setdefault(t, orig_key)
 
-ALL_PHRASES = list(PHRASE_INDEX.keys())
-ALL_REVERSE_PHRASES = list(REVERSE_PHRASE.keys())
-
-
-# ---------- Грамматика ----------
-
-def _grammar_token(entry, token):
-    return {"token": token, "found": True, "punct": False, "reverse": False,
-            "grammar": True, "corrected_from": None, "corrected_to": None,
-            "translation": as_text(entry["translation"]),
-            "pronunciation": entry.get("pronunciation", "")}
-
-
-# Каждое правило — функция: принимает (токены, позиция i) и либо
-# возвращает (часть ответа, сколько токенов съедено), либо None.
-GRAMMAR_RULES = [
-    def_ := None,  # placeholder, заменяется ниже
-]
-GRAMMAR_RULES = [
-    # «это + слово» -> Èjz'll. Если после «это» ничего нет или стоит
-    # пунктуация — правило не срабатывает, слово уходит в словарь.
-    lambda tokens, i: (
-        _grammar_token({"translation": "Èjz'll", "pronunciation": "[эйзль]"},
-                       tokens[i]),
-        1
-    )
-    if tokens[i].lower() == "это" and i + 1 < len(tokens)
-       and not _is_punct_static(tokens[i + 1])
-    else None,
-]
-
-
-def apply_grammar(tokens, i):
-    """Пробует грамматические правила на позиции i. Возвращает (part, skip) или None."""
-    for rule in GRAMMAR_RULES:
-        result = rule(tokens, i)
-        if result is not None:
-            return result
-    return None
-
-
-# ---------- Поиск ----------
-
-def best_match(word):
-    """Одно лучшее совпадение по ключам, затем по вэльянским словам."""
-    m = get_close_matches(word, ALL_KEYS, n=1, cutoff=FUZZY_CUTOFF)
-    if m:
-        return NORM_DICT[m[0]][0], False
-    m = get_close_matches(word, ALL_TRANSLATIONS, n=1, cutoff=FUZZY_CUTOFF)
-    if m:
-        return REVERSE_INDEX[m[0]], True
-    return None, False
-
-
-def best_phrase_match(phrase):
-    m = get_close_matches(phrase, ALL_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
-    if m:
-        return PHRASE_INDEX[m[0]], False
-    m = get_close_matches(phrase, ALL_REVERSE_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
-    if m:
-        return REVERSE_PHRASE[m[0]], True
-    return None, False
-
-
-def entry_part(entry, reverse, corrected_from=None, corrected_to=None, grammar=False):
-    return {
-        "found": True,
-        "reverse": reverse,
-        "grammar": grammar,
-        "translation": as_text(entry["translation"]),
-        "pronunciation": entry.get("pronunciation", ""),
-        "corrected_from": corrected_from,
-        "corrected_to": corrected_to,
-    }
-
-
-def single_entry(word):
-    """Точное совпадение -> точный обратный перевод -> автозамена -> None."""
-    if word in NORM_DICT:
-        orig_key, entry = NORM_DICT[word]
-        return entry_part(entry, False), True
-
-    if word in REVERSE_INDEX:
-        orig_key = REVERSE_INDEX[word]
-        return entry_part(DICTIONARY[orig_key], True), True
-
-    match, was_reverse = best_match(word)
-    if match:
-        return entry_part(DICTIONARY[match], was_reverse,
-                          corrected_from=word, corrected_to=match), False
-    return None, False
-
-
 TOKEN_RE = re.compile(r"[\w'’\-]+|[^\w\s]", re.UNICODE)
-
 
 def is_punct(token):
     return not re.search(r"[\w'’\-]", token, re.UNICODE)
 
+def entry_part(entry, reverse, corrected_from=None, corrected_to=None):
+    return {
+        "found": True, "reverse": reverse,
+        "translation": as_text(entry["translation"]),
+        "pronunciation": entry.get("pronunciation", ""),
+        "corrected_from": corrected_from, "corrected_to": corrected_to,
+    }
 
-def _is_punct_static(token):
-    return not re.search(r"[\w'’\-]", token, re.UNICODE)
-
+def single_entry(word):
+    if word in NORM_DICT:
+        return entry_part(NORM_DICT[word][1], False), True
+    if word in REVERSE_INDEX:
+        return entry_part(DICTIONARY[REVERSE_INDEX[word]], True), True
+    m = get_close_matches(word, ALL_KEYS, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return entry_part(NORM_DICT[m[0]][1], False, corrected_from=word, corrected_to=m[0]), False
+    return None, False
 
 def translate_phrase(word):
-    """Перевод фразы: грамматика -> фразеологизмы -> слова -> автозамена фразы."""
     tokens = TOKEN_RE.findall(word)
     parts = []
-    i = 0
-
-    while i < len(tokens):
-        if is_punct(tokens[i]):
-            parts.append({"token": tokens[i], "found": True, "punct": True,
-                          "translation": tokens[i], "reverse": False,
-                          "grammar": False,
-                          "corrected_from": None, "corrected_to": None,
-                          "pronunciation": ""})
-            i += 1
-            continue
-
-        # 0) Грамматические правила — раньше всего остального
-        g = apply_grammar(tokens, i)
-        if g is not None:
-            parts.append(g[0])
-            i += g[1]
-            continue
-
-        # Максимальная цепочка подряд идущих слов
-        run_end = i
-        while run_end < len(tokens) and not is_punct(tokens[run_end]):
-            run_end += 1
-        run = [t.lower() for t in tokens[i:run_end]]
-
-        # 1) Фразеологизм: пробуем самые длинные сочетания первыми
-        matched = False
-        for length in range(len(run), 1, -1):
-            cand = " ".join(run[:length])
-            if cand in PHRASE_INDEX:
-                orig_key = PHRASE_INDEX[cand]
-                parts.append({**entry_part(DICTIONARY[orig_key], False),
-                              "token": " ".join(tokens[i:i + length])})
-                matched = True
-                i += length
-                break
-            if cand in REVERSE_PHRASE:
-                orig_key = REVERSE_PHRASE[cand]
-                parts.append({**entry_part(DICTIONARY[orig_key], True),
-                              "token": " ".join(tokens[i:i + length])})
-                matched = True
-                i += length
-                break
-        if matched:
-            continue
-
-        # 2) Перевод по одному слову (с автозаменой опечаток)
-        found_any = False
-        for k, w in enumerate(run):
-            found, _ = single_entry(w)
+    for t in tokens:
+        if is_punct(t):
+            parts.append({"token": t, "found": True, "punct": True, "translation": t, "pronunciation": ""})
+        else:
+            found, _ = single_entry(t.lower())
             if found:
-                parts.append({"token": tokens[i + k], **found})
-                found_any = True
+                parts.append({"token": t, **found})
             else:
-                parts.append({"token": tokens[i + k], "found": False,
-                              "punct": False, "grammar": False,
-                              "corrected_from": None,
-                              "corrected_to": None, "reverse": False,
-                              "translation": "", "pronunciation": ""})
+                parts.append({"token": t, "found": False, "punct": False, "translation": "", "pronunciation": ""})
+    return {"found": all(p["found"] for p in parts), "mode": "phrase", "parts": parts}
 
-        # 3) Если ни одно слово не нашлось — пробуем всю фразу целиком
-        if not found_any and len(run) >= 2:
-            match, rev = best_phrase_match(" ".join(run))
-            if match:
-                del parts[-len(run):]
-                parts.append({**entry_part(DICTIONARY[match], rev,
-                                           corrected_from=" ".join(run),
-                                           corrected_to=match),
-                              "token": " ".join(tokens[i:run_end])})
+# Парсер файла
+BLOCK_RE = re.compile(r"^\s*(\d+)\)\s*$", re.MULTILINE)
+FIELD_RE = re.compile(r"^\s*(ru|vel|engl|eng|en)\s*:\s*(.*)$", re.IGNORECASE)
 
-        i = run_end
+def parse_corpus_text(text):
+    blocks = []
+    positions = [(m.group(1), m.start(), m.end()) for m in BLOCK_RE.finditer(text)]
+    for idx, (num, _start, body_start) in enumerate(positions):
+        body_end = positions[idx + 1][1] if idx + 1 < len(positions) else len(text)
+        body = text[body_start:body_end]
+        block = {"id": int(num), "ru": "", "vel": "", "eng": ""}
+        for line in body.splitlines():
+            m = FIELD_RE.match(line)
+            if not m: continue
+            key = m.group(1).lower()
+            if key in ("engl", "eng", "en"): key = "eng"
+            if key in ("ru", "vel", "eng"):
+                block[key] = (block[key] + " " + m.group(2).strip()).strip()
+        if block["ru"] or block["vel"]:
+            blocks.append(block)
+    return blocks
 
-    all_found = all(p["found"] for p in parts)
-    return {"found": all_found, "mode": "phrase", "parts": parts}
+def fetch_url(url):
+    req = Request(url, headers={"User-Agent": "Bot/1.0"})
+    with urlopen(req, timeout=20) as r:
+        return r.read().decode("utf-8", errors="replace")
 
+CORPUS = {"blocks": [], "files_loaded": 0}
+
+def load_corpus():
+    all_blocks, loaded = [], 0
+    for url in CORPUS_URLS:
+        try:
+            text = fetch_url(url)
+            blocks = parse_corpus_text(text)
+            all_blocks.extend(blocks)
+            loaded += 1
+        except Exception:
+            pass
+    CORPUS["blocks"] = all_blocks
+    CORPUS["files_loaded"] = loaded
+    return loaded, len(all_blocks)
+
+def analyze_corpus():
+    blocks = CORPUS["blocks"]
+    if not blocks: return None
+    ru_freq, vel_freq = Counter(), Counter()
+    cooccur = Counter()
+    for b in blocks:
+        ru_words = [w.lower() for w in re.findall(r"[\w'’\-]+", b["ru"])]
+        vel_words = [w.lower() for w in re.findall(r"[\w'’\-]+", b["vel"])]
+        ru_freq.update(ru_words)
+        vel_freq.update(vel_words)
+        for rw in set(ru_words):
+            for vw in set(vel_words):
+                cooccur[(rw, vw)] += 1
+    ru_to_vel = defaultdict(Counter)
+    for (rw, vw), cnt in cooccur.items():
+        ru_to_vel[rw][vw] = cnt
+    return {
+        "blocks": len(blocks),
+        "ru_freq": ru_freq.most_common(15),
+        "vel_freq": vel_freq.most_common(15),
+        "ru_best_vel": {rw: c.most_common(1)[0][0] for rw, c in ru_to_vel.items()},
+        "phrases": blocks[:20]
+    }
+
+def format_report(res):
+    lines = [f"Блоков: {res['blocks']}", "\n--- ЧАСТОТА RU ---"]
+    for w, c in res["ru_freq"]: lines.append(f"{w}: {c}")
+    lines.append("\n--- ЧАСТОТА VEL ---")
+    for w, c in res["vel_freq"]: lines.append(f"{w}: {c}")
+    lines.append("\n--- СВЯЗИ СЛОВ ---")
+    for rw, vw in res["ru_best_vel"].items(): lines.append(f"{rw} -> {vw}")
+    lines.append("\n--- ФРАЗЫ ---")
+    for p in res["phrases"]:
+        lines.append(f"RU: {p['ru']}")
+        lines.append(f"VEL: {p['vel']}\n")
+    return "\n".join(lines)
 
 @app.route("/")
 def index():
     return render_template_string(HTML)
 
-
 @app.route("/api/translate", methods=["POST"])
 def translate():
     data = request.get_json(silent=True) or {}
-    raw = (data.get("word") or "").strip()
-    word = raw.lower()
-
-    if not word:
-        return jsonify({"found": False, "word": ""})
-
+    word = (data.get("word") or "").strip().lower()
+    if not word: return jsonify({"found": False})
     if len(TOKEN_RE.findall(word)) > 1:
         return jsonify(translate_phrase(word))
-
     found, _ = single_entry(word)
-    if found:
-        return jsonify({"mode": "single", **found})
-
+    if found: return jsonify({"mode": "single", **found})
     return jsonify({"found": False, "mode": "single", "word": word})
 
+@app.route("/api/corpus/load", methods=["POST"])
+def corpus_load():
+    loaded, blocks = load_corpus()
+    return jsonify({"files_loaded": loaded, "blocks": blocks})
+
+@app.route("/api/corpus/analyze", methods=["POST"])
+def corpus_analyze():
+    res = analyze_corpus()
+    if not res: return jsonify({"ok": False, "error": "Корпус пуст"})
+    return jsonify({"ok": True, "report": format_report(res)})
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
-     
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
