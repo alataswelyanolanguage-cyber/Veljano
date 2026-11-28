@@ -4,7 +4,7 @@ import urllib.request
 import re
 import os
 
-from dictionary import DICTIONARY
+# ВАЖНО: Импорт DICTIONARY отсюда убран, он теперь внутри функции _dict_lookup
 
 app = Flask(__name__)
 
@@ -99,19 +99,13 @@ HTML = r"""
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
 CORPUS_BLOCKS = []
-# слово → Counter(форма в вэльянском → частота)
 CORPUS_VOCAB = defaultdict(Counter)
-# точные фразы (нижний регистр, без пунктуации) → перевод
 CORPUS_PHRASES = {}
-# n-граммы (2 и 3 слова) для контекстного перевода:
-# (ru_w1, ru_w2) → Counter(vel_w1 + " " + vel_w2)
 CORPUS_NGRAMS = defaultdict(Counter)
-# «позиционная память»: для русского слова храним пары (ru-сосед слева, vel-слово, ru-сосед справа)
 CORPUS_CONTEXT = defaultdict(list)
 
 
 def _norm_ru(text: str) -> str:
-    """Нормализация русского текста: нижний регистр, только буквы/пробелы."""
     return re.sub(r"[^\w\s]", "", text.lower()).strip()
 
 
@@ -140,21 +134,13 @@ def parse_corpus_text(text):
 
 
 def _align_words(ru_words, vel_words):
-    """
-    Возвращает список пар (ru_word, vel_word) для одного блока.
-    Если длины равны — прямая пара.
-    Если нет — жадное выравнивание по нормализованной длине,
-    чтобы не терять слова (простое приближение).
-    """
     if len(ru_words) == len(vel_words):
         return list(zip(ru_words, vel_words))
     pairs = []
     if not ru_words or not vel_words:
         return pairs
-    # жадное выравнивание по позициям
     i = j = 0
     while i < len(ru_words) and j < len(vel_words):
-        # сдвигаем пропорционально
         ru_prog = (i + 1) / len(ru_words)
         vel_prog = (j + 1) / len(vel_words)
         pairs.append((ru_words[i], vel_words[j]))
@@ -196,20 +182,16 @@ def load_corpus():
                 if not ru_clean or not vel_clean:
                     continue
 
-                # 1) целая фраза
                 CORPUS_PHRASES[ru_clean] = vel_clean
 
-                # 2) слова
                 ru_words = ru_clean.split()
                 vel_words = vel_clean.split()
                 pairs = _align_words(ru_words, vel_words)
 
-                # одиночные слова
                 for rw, vw in pairs:
                     if rw and vw:
                         CORPUS_VOCAB[rw][vw] += 1
 
-                # 3) контекст (левое/правое окружение) — ключ: (rw, left, right)
                 for k, (rw, vw) in enumerate(pairs):
                     if not rw or not vw:
                         continue
@@ -217,15 +199,12 @@ def load_corpus():
                     right = pairs[k + 1][0] if k + 1 < len(pairs) else ""
                     CORPUS_CONTEXT[rw].append((left, right, vw))
 
-                # 4) биграммы и триграммы (для контекстного перевода фраз)
                 for n in (2, 3):
                     for k in range(0, len(ru_words) - n + 1):
                         ru_ng = tuple(ru_words[k:k + n])
-                        # берём соответствующие вэльянские слова из pairs (по ru-слову)
                         vel_ng = []
                         ok = True
                         for rw in ru_ng:
-                            # ищем первое вхождение rw в парах, начиная с k
                             found = None
                             for idx_ in range(k, len(pairs)):
                                 if pairs[idx_][0] == rw and pairs[idx_][1]:
@@ -245,7 +224,9 @@ def load_corpus():
 
 # ─────────────────────────── ПЕРЕВОДЧИК ───────────────────────────
 def _dict_lookup(word: str):
-    """Поиск в dictionary.py: прямое совпадение, потом без регистра/пунктуации."""
+    # ВАЖНО: Импорт внутри функции полностью решает ошибку Circular Import на Render!
+    from dictionary import DICTIONARY
+    
     if word in DICTIONARY:
         entry = DICTIONARY[word]
         return entry["translation"] if isinstance(entry, dict) else entry
@@ -265,26 +246,25 @@ def translate_logic(query):
     if not q_clean:
         return {"translation": raw, "source": "Нет букв"}
 
-    # ── 1. Одно слово ──────────────────────────────────────────────
     words = q_clean.split()
+    
+    # 1. Одно слово
     if len(words) == 1:
         w = words[0]
-        # 1a. dictionary.py
         d = _dict_lookup(w)
         if d:
             return {"translation": d, "source": "Словарь (dictionary.py)"}
-        # 1b. самый частый вариант из корпуса
         if w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             best, cnt = CORPUS_VOCAB[w].most_common(1)[0]
             return {"translation": best, "source": f"Тексты (частотность: {cnt})"}
         return {"translation": "Не найдено", "source": "Нет данных"}
 
-    # ── 2. Точная фраза ───────────────────────────────────────────
+    # 2. Точная фраза
     if q_clean in CORPUS_PHRASES:
         return {"translation": CORPUS_PHRASES[q_clean],
                 "source": "База текстов (точная фраза)"}
 
-    # ── 3. Фраза: проходим по n-граммам (жадно, сначала длинные) ─
+    # 3. Фраза: проходим по n-граммам
     result_tokens = []
     i = 0
     n_words = len(words)
@@ -292,7 +272,6 @@ def translate_logic(query):
 
     while i < n_words:
         matched = False
-        # пробуем 3-грамму, потом 2-грамму, потом слово
         for n in (3, 2):
             if i + n > n_words:
                 continue
@@ -308,7 +287,6 @@ def translate_logic(query):
         if matched:
             continue
 
-        # одиночное слово
         w = words[i]
         d = _dict_lookup(w)
         if d:
@@ -316,12 +294,10 @@ def translate_logic(query):
         elif w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             result_tokens.append(CORPUS_VOCAB[w].most_common(1)[0][0])
         else:
-            # пробуем найти форму по контексту (соседние русские слова)
             left = words[i - 1] if i > 0 else ""
             right = words[i + 1] if i + 1 < n_words else ""
             form = None
             if w in CORPUS_CONTEXT:
-                # ищем точное совпадение контекста
                 for l, r, vw in CORPUS_CONTEXT[w]:
                     if l == left and r == right:
                         form = vw
@@ -336,7 +312,7 @@ def translate_logic(query):
             if form:
                 result_tokens.append(form)
             else:
-                result_tokens.append(w)  # оставляем как есть
+                result_tokens.append(w)
         i += 1
 
     source = "Смешанный анализ (n-граммы корпуса + словарь)"
