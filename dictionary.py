@@ -1,129 +1,423 @@
-DICTIONARY = {
-    # Приветствия
-    "привет": {"translation": "vejl", "pronunciation": "vəjl"},
-    "hello": {"translation": "vejl", "pronunciation": "vəjl"},
-    "hi": {"translation": "vejl", "pronunciation": "vəjl"},
-    "你好": {"translation": "vejl", "pronunciation": "vəjl"},
+from flask import Flask, render_template_string, request, jsonify
+from difflib import get_close_matches
+import re
+import os
+from dictionary import DICTIONARY
 
-    "пока": {"translation": "ajo", "pronunciation": "ajo"},
-    "bye": {"translation": "ajo", "pronunciation": "ajo"},
-    "goodbye": {"translation": "ajo", "pronunciation": "ajo"},
-    "再见": {"translation": "ajo", "pronunciation": "ajo"},
+app = Flask(__name__)
 
-    # Буква А
-    "аксиоматический": {
-        "translation": "Axïomatïkwa (совр.), aksïomatïkwa (стар.)",
-        "pronunciation": "aksʲiomatʲikwa"
-    },
-    "axiomatic": {
-        "translation": "Axïomatïkwa (совр.), aksïomatïkwa (стар.)",
-        "pronunciation": "aksʲiomatʲikwa"
-    },
-    "公理的": {
-        "translation": "Axïomatïkwa (совр.), aksïomatïkwa (стар.)",
-        "pronunciation": "aksʲiomatʲikwa"
-    },
+FUZZY_CUTOFF = 0.6
 
-    # Буква Б
-    "быть": {
-        "translation": "javïnwo (где-то) / wïllwï (кем-то) / mïllwï (названным)",
-        "pronunciation": "jaˈβʲinˌwə / ˈwʲilˌlwʲi / ˈmʲilˌlwʲɪ"
-    },
-    "to be": {
-        "translation": "javïnwo (где-то) / wïllwï (кем-то) / mïllwï (названным)",
-        "pronunciation": "jaˈβʲinˌwə / ˈwʲilˌlwʲi / ˈmʲilˌlwʲɪ"
-    },
-    "be": {
-        "translation": "javïnwo (где-то) / wïllwï (кем-то) / mïllwï (названным)",
-        "pronunciation": "jaˈβʲinˌwə / ˈwʲilˌlwʲi / ˈmʲilˌlwʲɪ"
-    },
-    "是": {
-        "translation": "javïnwo (где-то) / wïllwï (кем-то) / mïllwï (названным)",
-        "pronunciation": "jaˈβʲinˌwə / ˈwʲilˌlwʲi / ˈmʲilˌlwʲɪ"
-    },
+HTML = r"""
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Переводчик — Вэльянский язык</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 20px;
+    padding: 40px;
+    width: 100%;
+    max-width: 480px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  }
+  h1 { font-size: 24px; color: #333; margin-bottom: 8px; text-align: center; }
+  .subtitle { text-align: center; color: #888; font-size: 14px; margin-bottom: 28px; }
+  label {
+    display: block; font-size: 13px; color: #555; font-weight: 600;
+    margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  input[type="text"] {
+    width: 100%; padding: 14px 16px; font-size: 16px;
+    border: 2px solid #e0e0e0; border-radius: 12px; outline: none;
+    transition: border-color 0.2s;
+  }
+  input[type="text"]:focus { border-color: #667eea; }
+  .btn-main {
+    width: 100%; padding: 14px; margin-top: 16px; font-size: 16px; font-weight: 600;
+    color: #fff; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border: none; border-radius: 12px; cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.2s;
+  }
+  .btn-main:hover { box-shadow: 0 8px 20px rgba(102,126,234,0.4); }
+  .btn-main:active { transform: scale(0.98); }
+  .result {
+    margin-top: 24px; padding: 20px; background: #f7f8ff;
+    border-radius: 12px; min-height: 80px; display: none;
+  }
+  .result.show { display: block; animation: fadeIn 0.3s; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px);} to { opacity: 1; transform: translateY(0);} }
+  .translation {
+    font-size: 28px; font-weight: 700; color: #764ba2;
+    margin-bottom: 8px; word-break: break-word;
+  }
+  .pronunciation { font-size: 16px; color: #888; font-style: italic; }
+  .reverse-tag {
+    display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 600;
+    color: #667eea; background: #eef0ff; border-radius: 8px; padding: 4px 10px;
+  }
+  .correction { margin-top: 12px; font-size: 13px; color: #555; }
+  .correction b { color: #764ba2; }
+  .correction s { color: #aaa; }
+  .phrase-token { display: inline-block; margin: 0 8px 8px 0; vertical-align: top; }
+  .phrase-unknown { color: #e53e3e; }
+  .phrase-punct { color: #764ba2; }
+  .error { color: #e53e3e; font-weight: 600; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔤 Переводчик Veljano</h1>
+    <p class="subtitle">Русский / English / 中文 → Вэльянский и обратно</p>
 
-    # Буква Д
-    "дерево": {
-        "translation": "Bjawmô / Bjawma",
-        "pronunciation": "bjaʊ̯m], [bjəʊ̯m / ˈbjaʊ̯ˌmə], [ˈbjəʊ̯ˌmə"
-    },
-    "tree": {
-        "translation": "Bjawmô / Bjawma",
-        "pronunciation": "bjaʊ̯m], [bjəʊ̯m / ˈbjaʊ̯ˌmə], [ˈbjəʊ̯ˌmə"
-    },
-    "树": {
-        "translation": "Bjawmô / Bjawma",
-        "pronunciation": "bjaʊ̯m], [bjəʊ̯m / ˈbjaʊ̯ˌmə], [ˈbjəʊ̯ˌmə"
-    },
+    <label for="word">Введите слово или фразу</label>
+    <input type="text" id="word" placeholder="Например: Привет, hello или 你好" autocomplete="off" autofocus>
 
-    "дом": {"translation": "Djomo", "pronunciation": "ˈdjoˌmə"},
-    "house": {"translation": "Djomo", "pronunciation": "ˈdjoˌmə"},
-    "家": {"translation": "Djomo", "pronunciation": "ˈdjoˌmə"},
+    <button type="button" class="btn-main" onclick="doTranslate()">Перевести</button>
 
-    "диван": {"translation": "Sojfa", "pronunciation": "ˈsojˌfa"},
-    "sofa": {"translation": "Sojfa", "pronunciation": "ˈsojˌfa"},
-    "沙发": {"translation": "Sojfa", "pronunciation": "ˈsojˌfa"},
+    <div class="result" id="result"></div>
+  </div>
+
+<script>
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  async function doTranslate() {
+    const input = document.getElementById('word');
+    const result = document.getElementById('result');
+    const word = input.value.trim();
+
+    if (!word) {
+      result.className = 'result show';
+      result.innerHTML = '<p class="error">Введите слово</p>';
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({word: word})
+      });
+      const data = await res.json();
+      result.className = 'result show';
+      result.innerHTML = render(data);
+    } catch (e) {
+      result.className = 'result show';
+      result.innerHTML = '<p class="error">Ошибка соединения</p>';
+    }
+  }
+
+  function tokenHtml(p) {
+    if (p.punct) {
+      return `<div class="phrase-token phrase-punct">${escapeHtml(p.token)}</div>`;
+    }
+    if (p.found) {
+      const rev = p.reverse ? ' <span class="reverse-tag">обратный перевод</span>' : '';
+      return `<div class="phrase-token">
+        <span class="translation">${escapeHtml(p.translation)}</span>${rev}
+        <div class="pronunciation">[${escapeHtml(p.pronunciation)}]</div>
+      </div>`;
+    }
+    return `<div class="phrase-token phrase-unknown">${escapeHtml(p.token)}</div>`;
+  }
+
+  function render(data) {
+    if (data.mode === 'single') {
+      if (!data.found) {
+        return `<p class="error">Слово «${escapeHtml(data.word)}» пока нет в словаре 😔</p>`;
+      }
+      const rev = data.reverse ? '<span class="reverse-tag">обратный перевод</span>' : '';
+      const fix = data.corrected_from
+        ? `<div class="correction"><s>${escapeHtml(data.corrected_from)}</s> → переводим как <b>${escapeHtml(data.corrected_to)}</b></div>` : '';
+      return `
+        <div class="translation">${escapeHtml(data.translation)}</div>
+        <div class="pronunciation">[${escapeHtml(data.pronunciation)}]</div>
+        ${rev}${fix}`;
+    }
+
+    if (data.mode === 'phrase') {
+      const tokens = data.parts.map(tokenHtml).join('');
+      const fixes = data.parts.filter(p => p.found && p.corrected_from)
+        .map(p => `<div class="correction"><s>${escapeHtml(p.corrected_from)}</s> → <b>${escapeHtml(p.corrected_to)}</b></div>`)
+        .join('');
+      if (data.found) return tokens + fixes;
+
+      return tokens +
+        `<div class="correction">Не знаю слов: ${data.parts.filter(p => !p.found && !p.punct).map(p => `«${escapeHtml(p.token)}»`).join(', ')}</div>`;
+    }
+
+    return '<p class="error">Что-то пошло не так</p>';
+  }
+
+  document.getElementById('word').addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') doTranslate();
+  });
+</script>
+</body>
+</html>
+"""
 
 
-    "и": {"translation": "Baj", "pronunciation": "baj"},
-    "and": {"translation": "Baj", "pronunciation": "baj"},
-    "和": {"translation": "Baj", "pronunciation": "baj"},
-
-    "или": {"translation": "Bajlï", "pronunciation": "ˈbajˌlʲɪ"},
-    "or": {"translation": "Bajlï", "pronunciation": "ˈbajˌlʲɪ"},
-    "或": {"translation": "Bajlï", "pronunciation": "ˈbajˌlʲɪ"},
-
-    "йод": {"translation": "Jodô", "pronunciation": "jod"},
-    "iodine": {"translation": "Jodô", "pronunciation": "jod"},
-    "碘": {"translation": "Jodô", "pronunciation": "jod"},
-
-    "йот": {"translation": "Jod", "pronunciation": "jod"},
-    "yod": {"translation": "Jod", "pronunciation": "jod"},
+def as_text(value):
+    """Приводит translation к строке, даже если это список."""
+    if isinstance(value, (list, tuple)):
+        return " / ".join(str(x) for x in value)
+    return str(value)
 
 
-    "стол": {"translation": "Stojlo", "pronunciation": "ˈstojˌlə"},
-    "table": {"translation": "Stojlo", "pronunciation": "ˈstojˌlə"},
-    "桌子": {"translation": "Stojlo", "pronunciation": "ˈstojˌlə"},
+# ---------- Индексы (строятся один раз при старте) ----------
 
-    "страх": {"translation": "Ŝajo", "pronunciation": "ˈʃaˌjə"},
-    "fear": {"translation": "Ŝajo", "pronunciation": "ˈʃaˌjə"},
-    "恐惧": {"translation": "Ŝajo", "pronunciation": "ˈʃaˌjə"},
+NORM_DICT = {}
+for key, entry in DICTIONARY.items():
+    norm = " ".join(key.strip().lower().split())
+    if norm:
+        NORM_DICT[norm] = (key, entry)
 
-    "стул": {
-        "translation": "Stujl (форм.), Stujlô (неформ.)",
-        "pronunciation": "stujl"
-    },
-    "chair": {
-        "translation": "Stujl (форм.), Stujlô (неформ.)",
-        "pronunciation": "stujl"
-    },
-    "椅子": {
-        "translation": "Stujl (форм.), Stujlô (неформ.)",
-        "pronunciation": "stujl"
-    },
+ALL_KEYS = list(NORM_DICT.keys())
 
-    "как дела": {"translation": "Èjs veljanto", "pronunciation": "ɛjs vɛˈljanto"},
-    "how are you": {"translation": "Èjs veljanto", "pronunciation": "ɛjs vɛˈljanto"},
-    "你好吗": {"translation": "Èjs veljanto", "pronunciation": "ɛjs vɛˈljanto"},
+REVERSE_INDEX = {}
+for norm_key, (orig_key, entry) in NORM_DICT.items():
+    if " " not in norm_key:
+        t = as_text(entry.get("translation", "")).strip().lower()
+        if t:
+            REVERSE_INDEX.setdefault(t, orig_key)
 
-    # Буква К
-    "как": {"translation": "Èjt", "pronunciation": "ɛjt"},
-    "how": {"translation": "Èjt", "pronunciation": "ɛjt"},
-    "如何": {"translation": "Èjt", "pronunciation": "ɛjt"},
+ALL_TRANSLATIONS = list(REVERSE_INDEX.keys())
 
+PHRASE_INDEX = {}    # "как дела" -> оригинальный ключ
+REVERSE_PHRASE = {}  # "Èjs veljanto" -> оригинальный ключ
+for norm_key, (orig_key, entry) in NORM_DICT.items():
+    if " " in norm_key:
+        PHRASE_INDEX[norm_key] = orig_key
+        t = as_text(entry.get("translation", "")).strip().lower()
+        if t:
+            REVERSE_PHRASE.setdefault(t, orig_key)
 
-    "человек": {"translation": "Jalo", "pronunciation": "ˈjalo"},
-    "human": {"translation": "Jalo", "pronunciation": "ˈjalo"},
-    "person": {"translation": "Jalo", "pronunciation": "ˈjalo"},
-    "人": {"translation": "Jalo", "pronunciation": "ˈjalo"},
+ALL_PHRASES = list(PHRASE_INDEX.keys())
+ALL_REVERSE_PHRASES = list(REVERSE_PHRASE.keys())
 
 
-    "что": {"translation": "Èjs", "pronunciation": "ɛjs"},
-    "what": {"translation": "Èjs", "pronunciation": "ɛjs"},
-    "什么": {"translation": "Èjs", "pronunciation": "ɛjs"},
+# ---------- Поиск ----------
 
-    "это": {"translation": "Èjz", "pronunciation": "ɛjz"},
-    "this": {"translation": "Èjz", "pronunciation": "ɛjz"},
-    "这": {"translation": "Èjz", "pronunciation": "ɛjz"},
+def best_match(word):
+    """Одно лучшее совпадение по ключам, затем по вэльянским словам."""
+    m = get_close_matches(word, ALL_KEYS, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return NORM_DICT[m[0]][0], False
+    m = get_close_matches(word, ALL_TRANSLATIONS, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return REVERSE_INDEX[m[0]], True
+    return None, False
 
-}
+
+def best_phrase_match(phrase):
+    m = get_close_matches(phrase, ALL_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return PHRASE_INDEX[m[0]], False
+    m = get_close_matches(phrase, ALL_REVERSE_PHRASES, n=1, cutoff=FUZZY_CUTOFF)
+    if m:
+        return REVERSE_PHRASE[m[0]], True
+    return None, False
+
+
+def entry_part(entry, reverse, corrected_from=None, corrected_to=None):
+    return {
+        "found": True,
+        "reverse": reverse,
+        "translation": as_text(entry["translation"]),
+        "pronunciation": entry.get("pronunciation", ""),
+        "corrected_from": corrected_from,
+        "corrected_to": corrected_to,
+    }
+
+
+def single_entry(word):
+    """Точное совпадение -> точный обратный перевод -> автозамена -> None."""
+    if word in NORM_DICT:
+        orig_key, entry = NORM_DICT[word]
+        return entry_part(entry, False), True
+
+    if word in REVERSE_INDEX:
+        orig_key = REVERSE_INDEX[word]
+        return entry_part(DICTIONARY[orig_key], True), True
+
+    match, was_reverse = best_match(word)
+    if match:
+        return entry_part(DICTIONARY[match], was_reverse,
+                          corrected_from=word, corrected_to=match), False
+    return None, False
+
+
+# ---------- Грамматика ----------
+
+TOKEN_RE = re.compile(r"[\w'’\-]+|[^\w\s]", re.UNICODE)
+
+
+def is_punct(token):
+    return not re.search(r"[\w'’\-]", token, re.UNICODE)
+
+
+ETOT = "Èjz'll"
+ETOT_PRON = "ɛjzl̩"
+
+
+def grammar_etot(tokens, i):
+    """«это + слово» -> Èjz'll + перевод слова.
+
+    Если после «это» ничего нет или стоит пунктуация — правило молчит,
+    и «это» переводится из словаря как обычное слово."""
+    if tokens[i].lower() != "это":
+        return None
+
+    if i + 1 >= len(tokens) or is_punct(tokens[i + 1]):
+        return None
+
+    next_found, _ = single_entry(tokens[i + 1].lower())
+    if not next_found:
+        return None
+
+    pron = ETOT_PRON
+    next_pron = (next_found.get("pronunciation") or "").strip("[]")
+    if next_pron:
+        pron = f"{ETOT_PRON} {next_pron}"
+
+    return ({
+        "token": " ".join(tokens[i:i + 2]),
+        "found": True, "punct": False, "reverse": False,
+        "translation": f"{ETOT} {next_found['translation']}",
+        "pronunciation": pron,
+        "corrected_from": None, "corrected_to": None,
+    }, 2)
+
+
+def apply_grammar(tokens, i):
+    """Пробует грамматические правила на позиции i. Возвращает (part, skip) или None."""
+    result = grammar_etot(tokens, i)
+    if result is not None:
+        return result
+    return None
+
+
+# ---------- Перевод фраз ----------
+
+def translate_phrase(word):
+    """Перевод фразы: грамматика -> фразеологизмы -> слова -> автозамена фразы."""
+    tokens = TOKEN_RE.findall(word)
+    parts = []
+    i = 0
+
+    while i < len(tokens):
+        if is_punct(tokens[i]):
+            parts.append({"token": tokens[i], "found": True, "punct": True,
+                          "translation": tokens[i], "reverse": False,
+                          "corrected_from": None, "corrected_to": None,
+                          "pronunciation": ""})
+            i += 1
+            continue
+
+        # 0) Грамматические правила — раньше всего остального
+        g = apply_grammar(tokens, i)
+        if g is not None:
+            parts.append(g[0])
+            i += g[1]
+            continue
+
+        # Максимальная цепочка подряд идущих слов
+        run_end = i
+        while run_end < len(tokens) and not is_punct(tokens[run_end]):
+            run_end += 1
+        run = [t.lower() for t in tokens[i:run_end]]
+
+        # 1) Фразеологизм: пробуем самые длинные сочетания первыми
+        matched = False
+        for length in range(len(run), 1, -1):
+            cand = " ".join(run[:length])
+            if cand in PHRASE_INDEX:
+                orig_key = PHRASE_INDEX[cand]
+                parts.append({**entry_part(DICTIONARY[orig_key], False),
+                              "token": " ".join(tokens[i:i + length])})
+                matched = True
+                i += length
+                break
+            if cand in REVERSE_PHRASE:
+                orig_key = REVERSE_PHRASE[cand]
+                parts.append({**entry_part(DICTIONARY[orig_key], True),
+                              "token": " ".join(tokens[i:i + length])})
+                matched = True
+                i += length
+                break
+        if matched:
+            continue
+
+        # 2) Перевод по одному слову (с автозаменой опечаток)
+        found_any = False
+        for k, w in enumerate(run):
+            found, _ = single_entry(w)
+            if found:
+                parts.append({"token": tokens[i + k], **found})
+                found_any = True
+            else:
+                parts.append({"token": tokens[i + k], "found": False,
+                              "punct": False, "corrected_from": None,
+                              "corrected_to": None, "reverse": False,
+                              "translation": "", "pronunciation": ""})
+
+        # 3) Если ни одно слово не нашлось — пробуем всю фразу целиком
+        if not found_any and len(run) >= 2:
+            match, rev = best_phrase_match(" ".join(run))
+            if match:
+                del parts[-len(run):]
+                parts.append({**entry_part(DICTIONARY[match], rev,
+                                           corrected_from=" ".join(run),
+                                           corrected_to=match),
+                              "token": " ".join(tokens[i:run_end])})
+
+        i = run_end
+
+    all_found = all(p["found"] for p in parts)
+    return {"found": all_found, "mode": "phrase", "parts": parts}
+
+
+@app.route("/")
+def index():
+    return render_template_string(HTML)
+
+
+@app.route("/api/translate", methods=["POST"])
+def translate():
+    data = request.get_json(silent=True) or {}
+    raw = (data.get("word") or "").strip()
+    word = raw.lower()
+
+    if not word:
+        return jsonify({"found": False, "word": ""})
+
+    if len(TOKEN_RE.findall(word)) > 1:
+        return jsonify(translate_phrase(word))
+
+    found, _ = single_entry(word)
+    if found:
+        return jsonify({"mode": "single", **found})
+
+    return jsonify({"found": False, "mode": "single", "word": word})
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
+
