@@ -37,7 +37,6 @@ HTML = r"""
 <div class="wrap">
   <div class="card">
     <h2 style="margin-top:0; color:#333;">Нейро-переводчик</h2>
-    <!-- Исправленный текст-заглушка -->
     <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
@@ -62,9 +61,7 @@ HTML = r"""
       const d = await r.json();
       
       let html = `<div class="word">${d.translation}</div>`;
-      if (d.warning) {
-          html += `<div class="warning">⚠️ ${d.warning}</div>`;
-      }
+      if (d.warning) html += `<div class="warning">⚠️ ${d.warning}</div>`;
       html += `<div class="source">Источник: ${d.source}</div>`;
       
       res.innerHTML = html;
@@ -78,7 +75,7 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-CORPUS_VOCAB = defaultdict(Counter)       # Частотный словарь (все слова)
+CORPUS_VOCAB = defaultdict(Counter)       # Частотный словарь
 CORPUS_PHRASES = {}                       # Точные фразы
 STRICT_DICTIONARY = {}                    # Строгие одиночные слова
 
@@ -87,20 +84,6 @@ def clean_text(text):
 
 def tokenize(text):
     return re.findall(r"[\w'’]+", text.lower())
-
-def levenshtein_distance(s1, s2):
-    if len(s1) < len(s2): return levenshtein_distance(s2, s1)
-    if len(s2) == 0: return len(s1)
-    previous_row = range(len(s2) + 1)
-    for i, c1 in enumerate(s1):
-        current_row = [i + 1]
-        for j, c2 in enumerate(s2):
-            insertions = previous_row[j + 1] + 1
-            deletions = current_row[j] + 1
-            substitutions = previous_row[j] + (c1 != c2)
-            current_row.append(min(insertions, deletions, substitutions))
-        previous_row = current_row
-    return previous_row[-1]
 
 def parse_corpus_text(text):
     blocks = []
@@ -120,8 +103,7 @@ def parse_corpus_text(text):
     return blocks
 
 def load_corpus_sync():
-    """Мгновенная синхронная загрузка при старте сервера"""
-    print("[NLP] Начинаю загрузку базы...")
+    print("[NLP] Загрузка базы...")
     for url in CORPUS_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -135,13 +117,13 @@ def load_corpus_sync():
                 ru_words = ru_clean.split()
                 vel_words = tokenize(vel_clean)
                 
-                # Строгий словарь
+                # Строгий словарь (одиночные слова)
                 if len(ru_words) == 1 and len(vel_words) == 1:
                     STRICT_DICTIONARY[ru_words[0]] = vel_clean
                     CORPUS_VOCAB[ru_words[0]][vel_clean] += 1
                     continue
 
-                # Предложения
+                # Предложения (фразы)
                 ru_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["ru"]) if s.strip()]
                 vel_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["vel"]) if s.strip()]
                 
@@ -152,21 +134,26 @@ def load_corpus_sync():
                             CORPUS_PHRASES[c_rs] = vs.strip()
                             rw_list = tokenize(rs)
                             vw_list = tokenize(vs)
+                            # Сохраняем отдельные слова из фразы в словарь (для сборки)
                             if len(rw_list) == len(vw_list):
                                 for rw, vw in zip(rw_list, vw_list):
                                     CORPUS_VOCAB[rw][vw] += 1
                 else:
                     if ru_clean:
                         CORPUS_PHRASES[ru_clean] = vel_clean
+                        rw_list = tokenize(b["ru"])
+                        vw_list = tokenize(b["vel"])
+                        if len(rw_list) == len(vw_list):
+                            for rw, vw in zip(rw_list, vw_list):
+                                CORPUS_VOCAB[rw][vw] += 1
+                                
             print("[NLP] База успешно загружена!")
             return True
         except Exception as e:
-            print(f"[NLP] ОШИБКА ЗАГРУЗКИ: {e}")
+            print(f"[NLP] ОШИБКА: {e}")
     return False
 
-# Загружаем синхронно при старте
 IS_LOADED = load_corpus_sync()
-
 
 # ─────────────────────────── ЛОГИКА ПЕРЕВОДА ───────────────────────────
 _DICT_CACHE = None
@@ -183,32 +170,22 @@ def _get_dict():
             _DICT_CACHE = {}
     return _DICT_CACHE
 
-def translate_word_nlp(word):
+def translate_word(word):
+    # 1. Строгий словарь
     if word in STRICT_DICTIONARY:
-        return STRICT_DICTIONARY[word], "Строгий словарь"
-        
-    d = _get_dict()
-    if word in d:
-        return d[word], "Словарь Python"
-        
+        return STRICT_DICTIONARY[word]
+    # 2. Словарь Python
+    if word in _get_dict():
+        return _get_dict()[word]
+    # 3. Частотный словарь (взятый из фраз)
     if word in CORPUS_VOCAB:
-        return CORPUS_VOCAB[word].most_common(1)[0][0], "Частотный словарь"
-        
-    # Поиск опечаток
-    if len(word) > 3:
-        best_typo = None
-        min_dist = 2
-        for known_word in CORPUS_VOCAB.keys():
-            if abs(len(known_word) - len(word)) <= 1:
-                dist = levenshtein_distance(word, known_word)
-                if dist < min_dist:
-                    min_dist = dist
-                    best_typo = known_word
-                    
-        if best_typo:
-            return CORPUS_VOCAB[best_typo].most_common(1)[0][0], f"Исправлена опечатка ('{best_typo}')"
+        return CORPUS_VOCAB[word].most_common(1)[0][0]
+    # 4. Морфология (поиск по первым 3 буквам, если слова нет)
+    for known_word in CORPUS_VOCAB.keys():
+        if len(word) > 3 and known_word.startswith(word[:3]):
+            return CORPUS_VOCAB[known_word].most_common(1)[0][0]
             
-    return word, "Не найдено"
+    return word # Если совсем не нашли
 
 def translate_logic(query):
     raw = query.strip()
@@ -217,9 +194,11 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
+    # 1. Проверка на точную фразу целиком
     if q_clean in CORPUS_PHRASES:
         return {"translation": CORPUS_PHRASES[q_clean], "source": "Точная фраза (100%)"}
 
+    # 2. Разбиваем на предложения
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', raw) if s.strip()]
     translated_parts = []
     warnings = []
@@ -228,15 +207,17 @@ def translate_logic(query):
         s_clean = clean_text(sent)
         if not s_clean: continue
         
+        # А. Проверяем, есть ли это предложение в базе точно
         if s_clean in CORPUS_PHRASES:
             translated_parts.append(CORPUS_PHRASES[s_clean])
             continue
             
-        # Нечеткий поиск
+        # Б. Нечеткий поиск (Fuzzy) для всего предложения
         best_match = None
         best_score = 0.0
         
         for known in CORPUS_PHRASES.keys():
+            # Ищем фразы такой же длины или +-1 слово
             if abs(len(known.split()) - len(s_clean.split())) > 1: continue
             
             score = SequenceMatcher(None, s_clean, known).ratio()
@@ -250,18 +231,16 @@ def translate_logic(query):
                 warnings.append(f"Частичное совпадение ({int(best_score*100)}%)")
             continue
             
-        # Поблочный перевод
+        # В. ЕСЛИ НИЧЕГО НЕ НАШЛИ - ПЕРЕВОДИМ ПО СЛОВАМ (СБОРКА)
+        # Это спасет фразу "Как дела?", так как слова "как" и "дела" есть в базе
         words = tokenize(sent)
-        word_translations = []
-        for w in words:
-            trans, method = translate_word_nlp(w)
-            word_translations.append(trans)
-            
+        word_translations = [translate_word(w) for w in words]
         translated_parts.append(" ".join(word_translations))
 
+    final_translation = " ".join(translated_parts)
     result = {
-        "translation": " ".join(translated_parts),
-        "source": "NLP Гибридный анализ"
+        "translation": final_translation,
+        "source": "NLP Анализ (фразы + сборка слов)"
     }
     if warnings:
         result["warning"] = " | ".join(warnings)
@@ -276,7 +255,7 @@ def index():
 @app.route("/api/translate", methods=["POST"])
 def translate():
     if not IS_LOADED:
-        return jsonify({"translation": "Ошибка", "source": "Сервер", "warning": "Не удалось загрузить базу текстов."})
+        return jsonify({"translation": "Ошибка", "source": "Сервер", "warning": "База не загрузилась."})
         
     data = request.get_json(silent=True) or {}
     return jsonify(translate_logic(data.get("word", "")))
