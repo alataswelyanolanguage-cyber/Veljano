@@ -1,7 +1,7 @@
 from flask import Flask, render_template_string, request, jsonify
 from difflib import get_close_matches
 from collections import Counter, defaultdict
-from urllib.request import urlopen, Request
+import urllib.request
 import re
 import os
 
@@ -10,7 +10,7 @@ from dictionary import DICTIONARY
 app = Flask(__name__)
 FUZZY_CUTOFF = 0.6
 
-# Ваша ссылка на файл с текстом
+# Ссылка на твой файл с текстами
 CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
@@ -21,18 +21,22 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Veljano</title>
+<title>Переводчик Veljano AI</title>
 <style>
-  body { font-family: sans-serif; background: #667eea; padding: 20px; display: flex; justify-content: center; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
   .wrap { width: 100%; max-width: 600px; }
   .tabs { display: flex; gap: 10px; margin-bottom: 10px; }
-  .tab { flex: 1; padding: 10px; background: #fff5; color: #fff; text-align: center; border-radius: 10px; cursor: pointer; }
-  .tab.active { background: #fff; color: #667eea; font-weight: bold; }
-  .card { background: #fff; padding: 20px; border-radius: 15px; }
-  input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; }
-  button { width: 100%; padding: 10px; background: #667eea; color: #fff; border: none; border-radius: 8px; cursor: pointer; margin-bottom: 10px; }
-  .result { margin-top: 10px; padding: 10px; background: #f0f0ff; border-radius: 8px; display: none; }
+  .tab { flex: 1; padding: 10px; background: rgba(255,255,255,0.3); color: #fff; text-align: center; border-radius: 10px; cursor: pointer; font-weight: bold; }
+  .tab.active { background: #fff; color: #764ba2; }
+  .card { background: #fff; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+  input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; }
+  input:focus { border-color: #667eea; }
+  button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; }
+  .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
+  .word { font-size: 24px; font-weight: bold; color: #764ba2; }
+  .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
   pre { background: #222; color: #eee; padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
   .hidden { display: none; }
 </style>
@@ -41,17 +45,20 @@ HTML = r"""
 <div class="wrap">
   <div class="tabs">
     <div class="tab active" onclick="switchTab(0)">Переводчик</div>
-    <div class="tab" onclick="switchTab(1)">Анализ файла</div>
+    <div class="tab" onclick="switchTab(1)">Загрузка текстов</div>
   </div>
   <div class="card" id="tab0">
-    <input type="text" id="word" placeholder="Введите слово...">
+    <h2 style="margin-top:0; color:#333;">Нейро-переводчик</h2>
+    <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
   </div>
   <div class="card hidden" id="tab1">
-    <button onclick="loadCorpus()">1. Загрузить текст</button>
-    <button onclick="runAnalysis()">2. Показать анализ</button>
-    <div id="status" style="margin-bottom:10px; font-size:14px;"></div>
+    <h2 style="margin-top:0; color:#333;">База знаний</h2>
+    <p style="color:#666; font-size:14px;">Загрузите тексты, чтобы переводчик стал умнее.</p>
+    <button onclick="loadCorpus()">1. Скачать тексты</button>
+    <button onclick="runAnalysis()">2. Показать статистику</button>
+    <div id="status" style="margin:10px 0; font-size:14px; color:#333;"></div>
     <pre class="hidden" id="report"></pre>
   </div>
 </div>
@@ -63,17 +70,25 @@ HTML = r"""
   }
   async function doTranslate() {
     const w = document.getElementById('word').value;
-    const r = await fetch('/api/translate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({word:w})});
-    const d = await r.json();
+    if(!w.trim()) return;
     const res = document.getElementById('result');
     res.className = 'result show';
-    res.innerHTML = d.found ? `<b>${d.translation || d.parts.map(p=>p.translation).join(' ')}</b>` : 'Не найдено';
+    res.innerHTML = 'Думаю...';
+    const r = await fetch('/api/translate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({word:w})});
+    const d = await r.json();
+    if (d.mode === 'single') {
+      res.innerHTML = `<div class="word">${d.translation}</div>
+                       <div class="source">Источник: ${d.source}</div>`;
+    } else {
+      res.innerHTML = `<div class="word">${d.translation}</div>
+                       <div class="source">Источник: ${d.source}</div>`;
+    }
   }
   async function loadCorpus() {
     document.getElementById('status').innerText = 'Загрузка...';
     const r = await fetch('/api/corpus/load', {method:'POST'});
     const d = await r.json();
-    document.getElementById('status').innerText = `Файлов: ${d.files_loaded}, Блоков: ${d.blocks}`;
+    document.getElementById('status').innerText = `Успешно! Файлов: ${d.files_loaded}, Блоков: ${d.blocks}`;
   }
   async function runAnalysis() {
     document.getElementById('status').innerText = 'Анализ...';
@@ -90,151 +105,102 @@ HTML = r"""
 </html>
 """
 
-def as_text(value):
-    if isinstance(value, (list, tuple)):
-        return " / ".join(str(x) for x in value)
-    return str(value)
-
-NORM_DICT = {}
-for key, entry in DICTIONARY.items():
-    norm = " ".join(key.strip().lower().split())
-    if norm:
-        NORM_DICT[norm] = (key, entry)
-
-ALL_KEYS = list(NORM_DICT.keys())
-REVERSE_INDEX = {}
-for norm_key, (orig_key, entry) in NORM_DICT.items():
-    if " " not in norm_key:
-        t = as_text(entry.get("translation", "")).strip().lower()
-        if t:
-            REVERSE_INDEX.setdefault(t, orig_key)
-
-ALL_TRANSLATIONS = list(REVERSE_INDEX.keys())
-PHRASE_INDEX = {}
-REVERSE_PHRASE = {}
-for norm_key, (orig_key, entry) in NORM_DICT.items():
-    if " " in norm_key:
-        PHRASE_INDEX[norm_key] = orig_key
-        t = as_text(entry.get("translation", "")).strip().lower()
-        if t:
-            REVERSE_PHRASE.setdefault(t, orig_key)
-
-TOKEN_RE = re.compile(r"[\w'’\-]+|[^\w\s]", re.UNICODE)
-
-def is_punct(token):
-    return not re.search(r"[\w'’\-]", token, re.UNICODE)
-
-def entry_part(entry, reverse, corrected_from=None, corrected_to=None):
-    return {
-        "found": True, "reverse": reverse,
-        "translation": as_text(entry["translation"]),
-        "pronunciation": entry.get("pronunciation", ""),
-        "corrected_from": corrected_from, "corrected_to": corrected_to,
-    }
-
-def single_entry(word):
-    if word in NORM_DICT:
-        return entry_part(NORM_DICT[word][1], False), True
-    if word in REVERSE_INDEX:
-        return entry_part(DICTIONARY[REVERSE_INDEX[word]], True), True
-    m = get_close_matches(word, ALL_KEYS, n=1, cutoff=FUZZY_CUTOFF)
-    if m:
-        return entry_part(NORM_DICT[m[0]][1], False, corrected_from=word, corrected_to=m[0]), False
-    return None, False
-
-def translate_phrase(word):
-    tokens = TOKEN_RE.findall(word)
-    parts = []
-    for t in tokens:
-        if is_punct(t):
-            parts.append({"token": t, "found": True, "punct": True, "translation": t, "pronunciation": ""})
-        else:
-            found, _ = single_entry(t.lower())
-            if found:
-                parts.append({"token": t, **found})
-            else:
-                parts.append({"token": t, "found": False, "punct": False, "translation": "", "pronunciation": ""})
-    return {"found": all(p["found"] for p in parts), "mode": "phrase", "parts": parts}
-
-# Парсер файла
-BLOCK_RE = re.compile(r"^\s*(\d+)\)\s*$", re.MULTILINE)
-FIELD_RE = re.compile(r"^\s*(ru|vel|engl|eng|en)\s*:\s*(.*)$", re.IGNORECASE)
+# --- БАЗА ЗНАНИЙ ---
+CORPUS_BLOCKS = []
+# Словарь, построенный из текстов: {русское_слово: Counter({вэльянское_слово: частота})}
+CORPUS_VOCAB = defaultdict(Counter)
+# Словарь целых фраз: {"я иду в дом": "Ï gwi im djomöj"}
+CORPUS_PHRASES = {}
 
 def parse_corpus_text(text):
     blocks = []
-    positions = [(m.group(1), m.start(), m.end()) for m in BLOCK_RE.finditer(text)]
+    positions = [(m.group(1), m.start(), m.end()) for m in re.finditer(r"^\s*(\d+)\)\s*$", text, re.MULTILINE)]
     for idx, (num, _start, body_start) in enumerate(positions):
         body_end = positions[idx + 1][1] if idx + 1 < len(positions) else len(text)
         body = text[body_start:body_end]
-        block = {"id": int(num), "ru": "", "vel": "", "eng": ""}
+        block = {"ru": "", "vel": ""}
         for line in body.splitlines():
-            m = FIELD_RE.match(line)
+            m = re.match(r"^\s*(ru|vel|engl|eng|en)\s*:\s*(.*)$", line, re.IGNORECASE)
             if not m: continue
             key = m.group(1).lower()
             if key in ("engl", "eng", "en"): key = "eng"
-            if key in ("ru", "vel", "eng"):
-                block[key] = (block[key] + " " + m.group(2).strip()).strip()
-        if block["ru"] or block["vel"]:
+            if key == "ru": block["ru"] = m.group(2).strip()
+            if key == "vel": block["vel"] = m.group(2).strip()
+        if block["ru"] and block["vel"]:
             blocks.append(block)
     return blocks
 
-def fetch_url(url):
-    req = Request(url, headers={"User-Agent": "Bot/1.0"})
-    with urlopen(req, timeout=20) as r:
-        return r.read().decode("utf-8", errors="replace")
-
-CORPUS = {"blocks": [], "files_loaded": 0}
-
 def load_corpus():
-    all_blocks, loaded = [], 0
+    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES
+    CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES = [], defaultdict(Counter), {}
+    loaded = 0
     for url in CORPUS_URLS:
         try:
-            text = fetch_url(url)
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
             blocks = parse_corpus_text(text)
-            all_blocks.extend(blocks)
             loaded += 1
-        except Exception:
-            pass
-    CORPUS["blocks"] = all_blocks
-    CORPUS["files_loaded"] = loaded
-    return loaded, len(all_blocks)
+            for b in blocks:
+                CORPUS_BLOCKS.append(b)
+                ru_clean = re.sub(r"[^\w\s]", "", b["ru"].lower()).strip()
+                vel_clean = b["vel"].strip()
+                
+                # Сохраняем целые фразы
+                if ru_clean:
+                    CORPUS_PHRASES[ru_clean] = vel_clean
+                
+                # Сопоставляем слова
+                ru_words = ru_clean.split()
+                vel_words = vel_clean.split()
+                if len(ru_words) == len(vel_words):
+                    for rw, vw in zip(ru_words, vel_words):
+                        CORPUS_VOCAB[rw][vw] += 1
+        except Exception as e:
+            print("Ошибка загрузки:", e)
+    return loaded, len(CORPUS_BLOCKS)
 
-def analyze_corpus():
-    blocks = CORPUS["blocks"]
-    if not blocks: return None
-    ru_freq, vel_freq = Counter(), Counter()
-    cooccur = Counter()
-    for b in blocks:
-        ru_words = [w.lower() for w in re.findall(r"[\w'’\-]+", b["ru"])]
-        vel_words = [w.lower() for w in re.findall(r"[\w'’\-]+", b["vel"])]
-        ru_freq.update(ru_words)
-        vel_freq.update(vel_words)
-        for rw in set(ru_words):
-            for vw in set(vel_words):
-                cooccur[(rw, vw)] += 1
-    ru_to_vel = defaultdict(Counter)
-    for (rw, vw), cnt in cooccur.items():
-        ru_to_vel[rw][vw] = cnt
-    return {
-        "blocks": len(blocks),
-        "ru_freq": ru_freq.most_common(15),
-        "vel_freq": vel_freq.most_common(15),
-        "ru_best_vel": {rw: c.most_common(1)[0][0] for rw, c in ru_to_vel.items()},
-        "phrases": blocks[:20]
-    }
+# --- ПЕРЕВОДЧИК ---
+def translate_logic(query):
+    q = query.strip().lower()
+    q_clean = re.sub(r"[^\w\s]", "", q).strip()
+    
+    # 1. Проверка целой фразы
+    if q_clean in CORPUS_PHRASES:
+        return {"translation": CORPUS_PHRASES[q_clean], "source": "База текстов (точная фраза)"}
 
-def format_report(res):
-    lines = [f"Блоков: {res['blocks']}", "\n--- ЧАСТОТА RU ---"]
-    for w, c in res["ru_freq"]: lines.append(f"{w}: {c}")
-    lines.append("\n--- ЧАСТОТА VEL ---")
-    for w, c in res["vel_freq"]: lines.append(f"{w}: {c}")
-    lines.append("\n--- СВЯЗИ СЛОВ ---")
-    for rw, vw in res["ru_best_vel"].items(): lines.append(f"{rw} -> {vw}")
-    lines.append("\n--- ФРАЗЫ ---")
-    for p in res["phrases"]:
-        lines.append(f"RU: {p['ru']}")
-        lines.append(f"VEL: {p['vel']}\n")
-    return "\n".join(lines)
+    words = q.split()
+    
+    # 2. Одно слово
+    if len(words) == 1:
+        w = words[0]
+        w_clean = re.sub(r"[^\w\s]", "", w)
+        # Ищем в словаре
+        if w_clean in DICTIONARY:
+            return {"translation": DICTIONARY[w_clean]["translation"], "source": "Словарь (dictionary.py)"}
+        # Ищем в текстах
+        if w_clean in CORPUS_VOCAB:
+            best = CORPUS_VOCAB[w_clean].most_common(1)[0][0]
+            return {"translation": best, "source": "Тексты (самое частое совпадение)"}
+        return {"translation": "Не найдено", "source": "Нет данных"}
+
+    # 3. Фраза (смешанный анализ)
+    translated_words = []
+    for w in words:
+        w_clean = re.sub(r"[^\w\s]", "", w)
+        if not w_clean: continue
+        
+        # Сначала словарь
+        if w_clean in DICTIONARY:
+            translated_words.append(DICTIONARY[w_clean]["translation"])
+        # Потом тексты (частотность)
+        elif w_clean in CORPUS_VOCAB:
+            best = CORPUS_VOCAB[w_clean].most_common(1)[0][0]
+            translated_words.append(best)
+        else:
+            translated_words.append(w_clean)
+            
+    return {"translation": " ".join(translated_words), "source": "Смешанный анализ (Словарь + Частотность текстов)"}
+
 
 @app.route("/")
 def index():
@@ -243,13 +209,9 @@ def index():
 @app.route("/api/translate", methods=["POST"])
 def translate():
     data = request.get_json(silent=True) or {}
-    word = (data.get("word") or "").strip().lower()
-    if not word: return jsonify({"found": False})
-    if len(TOKEN_RE.findall(word)) > 1:
-        return jsonify(translate_phrase(word))
-    found, _ = single_entry(word)
-    if found: return jsonify({"mode": "single", **found})
-    return jsonify({"found": False, "mode": "single", "word": word})
+    query = data.get("word", "")
+    if not query: return jsonify({"translation": "", "source": ""})
+    return jsonify(translate_logic(query))
 
 @app.route("/api/corpus/load", methods=["POST"])
 def corpus_load():
@@ -258,9 +220,15 @@ def corpus_load():
 
 @app.route("/api/corpus/analyze", methods=["POST"])
 def corpus_analyze():
-    res = analyze_corpus()
-    if not res: return jsonify({"ok": False, "error": "Корпус пуст"})
-    return jsonify({"ok": True, "report": format_report(res)})
+    if not CORPUS_BLOCKS: return jsonify({"ok": False, "error": "Сначала загрузите тексты"})
+    report = f"--- СТАТИСТИКА ---\nБлоков: {len(CORPUS_BLOCKS)}\n\n"
+    report += "--- ИЗУЧЕННЫЕ СЛОВА ---\n"
+    for ru_word, vel_counter in list(CORPUS_VOCAB.items())[:20]:
+        best_vel = vel_counter.most_common(1)[0][0]
+        report += f"{ru_word} -> {best_vel}\n"
+    return jsonify({"ok": True, "report": report})
 
 if __name__ == "__main__":
+    # Автоматически загружаем тексты при старте сервера
+    load_corpus() 
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
