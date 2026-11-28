@@ -10,7 +10,6 @@ CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
 
-# Убрали вкладки, оставили только чистый и быстрый интерфейс
 HTML = r"""
 <!DOCTYPE html>
 <html lang="ru">
@@ -48,10 +47,23 @@ HTML = r"""
     const res = document.getElementById('result');
     res.className = 'result show';
     res.innerHTML = 'Думаю...';
-    const r = await fetch('/api/translate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({word:w})});
-    const d = await r.json();
-    res.innerHTML = `<div class="word">${d.translation}</div>
-                     <div class="source">Источник: ${d.source}</div>`;
+    
+    // ДОБАВЛЕНА ОБРАБОТКА ОШИБОК (исправление №3)
+    try {
+      const r = await fetch('/api/translate', {
+        method: 'POST', 
+        headers: {'Content-Type': 'application/json'}, 
+        body: JSON.stringify({word: w})
+      });
+      if (!r.ok) throw new Error('Ошибка сервера: ' + r.status);
+      
+      const d = await r.json();
+      res.innerHTML = `<div class="word">${d.translation}</div>
+                       <div class="source">Источник: ${d.source}</div>`;
+    } catch (err) {
+      res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>
+                       <div class="source">Посмотрите логи Render</div>`;
+    }
   }
 </script>
 </body>
@@ -178,29 +190,43 @@ def load_corpus():
                         if ok:
                             CORPUS_NGRAMS[ru_ng][" ".join(vel_ng)] += 1
         except Exception as e:
-            print("Ошибка загрузки:", e)
+            print("Ошибка загрузки текстов:", e)
 
     return loaded, len(CORPUS_BLOCKS)
 
+# ВАЖНО: Вызываем загрузку на уровне модуля (исправление №1)
+# Так Gunicorn (на Render) загрузит тексты при старте.
+try:
+    load_corpus()
+except Exception as e:
+    print(f"Критическая ошибка при старте load_corpus: {e}")
+
 
 # ─────────────────────────── ПЕРЕВОДЧИК ───────────────────────────
-# Кэш для словаря, чтобы не перечитывать его каждый раз (решает проблему "долго думает")
 _DICT_CACHE = None
 
 def _get_dict():
     global _DICT_CACHE
     if _DICT_CACHE is None:
-        from dictionary import DICTIONARY # Импорт внутри функции (лечит циклический импорт)
-        # Приводим ключи к нижнему регистру один раз при загрузке
-        _DICT_CACHE = {k.lower(): v for k, v in DICTIONARY.items()}
+        try:
+            from dictionary import DICTIONARY
+            _DICT_CACHE = {}
+            for k, v in DICTIONARY.items():
+                if isinstance(v, dict):
+                    _DICT_CACHE[k.lower()] = v.get("translation", str(v))
+                else:
+                    _DICT_CACHE[k.lower()] = str(v)
+        except Exception as e:
+            print(f"ОШИБКА ЗАГРУЗКИ DICTIONARY: {e}")
+            _DICT_CACHE = {}
     return _DICT_CACHE
+
 
 def _dict_lookup(word: str):
     d = _get_dict()
     low = word.lower()
     if low in d:
-        entry = d[low]
-        return entry["translation"] if isinstance(entry, dict) else entry
+        return d[low]
     return None
 
 
@@ -220,9 +246,11 @@ def translate_logic(query):
         d = _dict_lookup(w)
         if d:
             return {"translation": d, "source": "Словарь (dictionary.py)"}
+        
         if w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
             best, cnt = CORPUS_VOCAB[w].most_common(1)[0]
             return {"translation": best, "source": f"Тексты (частотность: {cnt})"}
+            
         return {"translation": "Не найдено", "source": "Нет данных"}
 
     if q_clean in CORPUS_PHRASES:
@@ -271,8 +299,11 @@ def translate_logic(query):
                         if l == left or r == right:
                             form = vw
                             break
-                if form is None:
-                    form = CORPUS_VOCAB[w].most_common(1)[0][0]
+            
+            # ИСПРАВЛЕНИЕ №2: Безопасная проверка перед взятием [0][0]
+            if form is None and w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
+                form = CORPUS_VOCAB[w].most_common(1)[0][0]
+                
             if form:
                 result_tokens.append(form)
             else:
@@ -297,6 +328,6 @@ def translate():
 
 
 if __name__ == "__main__":
-    # Загружаем тексты ОДИН РАЗ при старте сервера
-    load_corpus()
+    # Этот блок нужен только для локального запуска (python Veljano.py).
+    # На Render код выше (вызов load_corpus()) уже загрузил всё необходимое.
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
