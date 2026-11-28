@@ -129,5 +129,12 @@ ru: кошка
 Vel: kajtïica
 Engl: cat
 
+20) 
+ru: Скажи, что ты устал. 
+Я устал, но я иду дальше 
+Vel: Zag, èjs tü gëmödeans 
+Ï gëmödwans, abön ï gwï länŝ
+Engl: Tell me you’re tired.
+I’m tired, but I’m moving on.
 
 
