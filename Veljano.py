@@ -11,7 +11,7 @@ HTML = r"""
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Переводчик — Вэльянский язык</title>
-<script src="https://jsdelivr.net"></script>
+<script src="https://cdn.jsdelivr.net/npm/mespeak@2.0.2/mespeak.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -147,16 +147,15 @@ HTML = r"""
   let currentIPA = '';
   let engineReady = false;
 
-  try {
+  // Загрузка конфигурации и фонетического профиля eSpeak
+  window.addEventListener('DOMContentLoaded', function() {
     if (typeof meSpeak !== 'undefined') {
-      meSpeak.loadConfig("https://jsdelivr.net");
-      meSpeak.loadVoice("https://jsdelivr.net", function() {
+      meSpeak.loadConfig("https://cdn.jsdelivr.net/npm/mespeak@2.0.2/mespeak_config.json");
+      meSpeak.loadVoice("https://cdn.jsdelivr.net/npm/mespeak@2.0.2/voices/en/en.json", function() {
         engineReady = true;
       });
     }
-  } catch (err) {
-    console.warn("meSpeak init fallback:", err);
-  }
+  });
 
   const IPA_TO_ESPEAK = [
     ['aʊ̯', 'aU'], ['aʊ', 'aU'], ['əʊ̯', '@U'], ['əʊ', '@U'], ['oʊ̯', 'oU'], ['oʊ', 'oU'],
@@ -187,12 +186,12 @@ HTML = r"""
   ];
 
   function ipaToEspeakPhonemes(ipa) {
-    let text = ipa.split('/').split(',');
+    let text = ipa.split('/')[0].split(',')[0];
     text = text.replace(/[\[\]()]/g, '').trim();
 
     for (let i = 0; i < IPA_TO_ESPEAK.length; i++) {
       const pair = IPA_TO_ESPEAK[i];
-      text = text.split(pair).join(pair);
+      text = text.split(pair[0]).join(pair[1]);
     }
     return "[[" + text + "]]";
   }
@@ -200,13 +199,18 @@ HTML = r"""
   function speakIPA() {
     if (!currentIPA) return;
 
-    if (engineReady && typeof meSpeak !== 'undefined') {
-      const phonemeString = ipaToEspeakPhonemes(currentIPA);
-      meSpeak.speak(phonemeString, { speed: 135, pitch: 45 });
+    if (typeof meSpeak === 'undefined') {
+      alert('Ошибка загрузки библиотеки озвучки. Проверьте интернет-соединение.');
       return;
     }
 
-    alert('Фонетический синтезатор МФА загружается, подождите 2 секунды и нажмите снова.');
+    if (!engineReady && !meSpeak.isConfigLoaded()) {
+      alert('Синтезатор МФА еще загружается, подождите 2 секунды и нажмите снова.');
+      return;
+    }
+
+    const phonemeString = ipaToEspeakPhonemes(currentIPA);
+    meSpeak.speak(phonemeString, { speed: 135, pitch: 45 });
   }
 
   async function doTranslate() {
@@ -277,4 +281,3 @@ def translate():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
- 
