@@ -63,3 +63,68 @@ Engl: or
 ru: я живу в доме 
 Vel: Ï zwï ïn djomö
 Engl: I live in a house
+
+17) 
+ru: Аблутофобия — боязнь мытья, купания, стирки или уборки.
+Vel: Ablutofobï — ŝajo mülwoppï, wajswoppï sön, wajswoppï ön bajlï ĉïsswoppï
+Engl: Ablutophobia — fear of washing, bathing, laundering, or cleaning
+
+18) 
+ru: Аблутофобия — боязнь мытья, купания, стирки или уборки.
+Аэрофобия, авиафобия — боязнь полетов на самолете.
+Агирофобия (дромофобия) — боязнь улиц, перехода улицы.
+Агорафобия — боязнь пространства, открытых пространств, площадей, скоплений людей, рынков.
+Аграфобия (контрэлтофобия) — боязнь сексуальных домогательств, секса.
+Айлурофобия (галеофобия, гатофобия, фелинофобия) — боязнь кошек.
+Айхмофобия — боязнь острых предметов.
+Аквафобия — боязнь воды, утопления; см. гидрофобия.
+Акнеофобия — боязнь угревой сыпи.
+Акрофобия — боязнь высоты.
+Акустикофобия (лигирофобия, фонофобия) боязнь громких звуков.
+Алгофобия — боязнь боли.
+Амаксофобия — боязнь транспорта и вождения.
+Аматофобия — боязнь пыли или загрязнения пылью.
+Ангинофобия — боязнь приступа стенокардии.
+Андрофобия — боязнь мужчин.
+Анемофобия — боязнь бурь (сильного ветра).
+Антофобия — боязнь цветов.
+Vel: Ablutofobï — ŝajo mülwoppï, wajswoppï sön, wajswoppï ön bajlï ĉïsswoppï
+avijäfobï — ŝajo flïigwüppat ïn heinwa transportwa lojèntöt
+agïrofobï (dromofobï) — ŝajo ŝtrètïzs, adijügwoppï
+Agorafobï — ŝajo lïimat, zuükat, plüşat, tülpat dè lojt, magazat
+agrafobï (kontretofobï) — ŝajosejxwa woşwüppïzs, sejxa
+ajlurofobï (gelëofobï, gatofobï, felïnofobï) — ŝajo kèjtan
+ajhmofobï — ŝajo brïñwa ïjat
+akwafobï (aquafobï) —ŝajo wajsï, topïnwoppï (gïdrofoï)
+aknefobï — ŝajo vïzzwoppï së ugrïnïz
+akrofobï — ŝajo haja
+akustïkofobï (lïgïrofobï, fonofobï) — ŝajo gromwa hürodat
+Algofobï — ŝajo bïciï
+amaksofobï — ŝajo lojantï baj amakswoppï
+amatofobï — ŝajo hava bajlï havïnwoppï
+angïnofobï — ŝajo angïnï stenokardï
+androfobï — ŝajo jèlan
+anemofobï — ŝajo burï (öäwojhowja)
+antofobï — ŝajo lïmat
+Engl: Ablutophobia — fear of washing, bathing, laundering, or cleaning
+· Aerophobia, aviophobia — fear of flying in aircraft
+· Agyrophobia (dromophobia) — fear of streets, crossing the street
+· Agoraphobia — fear of space, open places, squares, crowds of people, markets
+· Agraphobia (contreltophobia) — fear of sexual harassment, sex
+· Ailurophobia (galeophobia, gatophobia, felinophobia) — fear of cats
+· Aichmophobia — fear of sharp objects
+· Aquaphobia — fear of water, drowning; see hydrophobia
+· Acneophobia — fear of acne breakouts
+· Acrophobia — fear of heights
+· Acousticophobia (ligyrophobia, phonophobia) — fear of loud sounds
+· Algophobia — fear of pain
+· Amaxophobia — fear of transport and driving
+· Amatophobia — fear of dust or contamination by dust
+· Anginophobia — fear of an angina attack
+· Androphobia — fear of men
+· Anemophobia — fear of storms (strong wind)
+· Anthophobia — fear of flowers
+
+
+
+
