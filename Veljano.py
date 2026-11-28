@@ -137,8 +137,7 @@ HTML = """
 
     <div class="result" id="result"></div>
 
-    <p class="hint">Доступно: <code>привет</code>, <code>пока</code></p>
-  </div>
+
 
 <script>
   async function doTranslate() {
