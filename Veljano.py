@@ -6,7 +6,9 @@ app = Flask(__name__)
 # Словарь перевода
 DICTIONARY = {
     "привет": {"translation": "vejl", "pronunciation": "vəjl"},
-    "пока": {"translation": "ajo", "pronunciation": "ajo"},
+    "пока": {"translation": "ajo", "pronunciation": "ˈaˌjo"},
+    "спасибо": {"translation": "djanke", "pronunciation": "ˈdjanˌke"},
+    
 }
 
 HTML = """
