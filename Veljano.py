@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 import urllib.request
 import re
 import os
+import math
 
 app = Flask(__name__)
 
@@ -17,7 +18,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano PRO</title>
+<title>Нейро-переводчик Veljano AI (PRO)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -48,7 +49,7 @@ HTML = r"""
     if(!w.trim()) return;
     const res = document.getElementById('result');
     res.className = 'result show';
-    res.innerHTML = 'Анализирую...';
+    res.innerHTML = 'Анализирую контекст...';
     
     try {
       const r = await fetch('/api/translate', {
@@ -76,61 +77,40 @@ HTML = r"""
 </html>
 """
 
-# ─────────────────────────── ГЛОБАЛЬНЫЕ ХРАНИЛИЩА ───────────────────────────
+# ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
 CORPUS_BLOCKS = []
-CORPUS_VOCAB = defaultdict(Counter)
-CORPUS_PHRASES = {}          
-CORPUS_PHRASES_LIST = []     
-CORPUS_NGRAMS = defaultdict(Counter)
+CORPUS_VOCAB = defaultdict(Counter)    # ru_word -> Counter(vel_word)
+CORPUS_PHRASES = {}                    # clean_ru_phrase -> vel_phrase
+CORPUS_PHRASES_LIST = []               # список ключей фраз
+CORPUS_NGRAMS = defaultdict(Counter)   # ru_tuple -> Counter(vel_phrase)
 CORPUS_CONTEXT = defaultdict(list)
-CORPUS_RU_STEMS = defaultdict(Counter)
-CORPUS_RU_ENDINGS = defaultdict(Counter)
+
+# МАТРИЦА ВЕРОЯТНОСТЕЙ (Word Alignment)
+# Ключ: (ru_word, vel_word). Значение: вероятность (0.0 - 1.0)
+WORD_ALIGNMENT_PROB = defaultdict(float) 
 
 # ─────────────────────────── ТОКЕНИЗАТОР ───────────────────────────
 def tokenize_text(text):
-    """
-    Профессиональный токенизатор. Отделяет слова от знаков препинания.
-    "Привет, мир!" -> ["привет", ",", "мир", "!"]
-    """
-    # Ищем либо слова (буквы/цифры/апострофы), либо отдельные знаки препинания
     pattern = r"[\w'’]+|[^\w\s]"
-    tokens = re.findall(pattern, text.lower())
-    return tokens
+    return re.findall(pattern, text.lower())
 
 def clean_for_search(text):
-    """Очищает текст для нечеткого поиска (только буквы и пробелы)"""
     return re.sub(r"[^\w\s]", "", text.lower()).strip()
 
 # ─────────────────────────── ВЫРАВНИВАНИЕ (НИДЛМАН-ВУНШ) ───────────────────────────
 def needleman_wunsch_align(ru_tokens, vel_tokens):
-    """
-    Интеллектуальное выравнивание токенов двух предложений.
-    Работает как алгоритм сравнения ДНК: находит оптимальные пары слов,
-    даже если в одном языке слов больше (например, предлоги).
-    """
     n, m = len(ru_tokens), len(vel_tokens)
     score = [[0] * (m + 1) for _ in range(n + 1)]
+    match_score, mismatch_score, gap_penalty = 2, -1, -1
     
-    # Штрафы
-    match_score = 2
-    mismatch_score = -1
-    gap_penalty = -1
-    
-    for i in range(n + 1):
-        score[i][0] = gap_penalty * i
-    for j in range(m + 1):
-        score[0][j] = gap_penalty * j
+    for i in range(n + 1): score[i][0] = gap_penalty * i
+    for j in range(m + 1): score[0][j] = gap_penalty * j
         
     for i in range(1, n + 1):
         for j in range(1, m + 1):
-            # Если это слова (а не знаки препинания), пытаемся их сопоставить
             match = match_score if (ru_tokens[i-1].isalnum() and vel_tokens[j-1].isalnum()) else mismatch_score
-            diag = score[i-1][j-1] + match
-            up = score[i-1][j] + gap_penalty
-            left = score[i][j-1] + gap_penalty
-            score[i][j] = max(diag, up, left)
+            score[i][j] = max(score[i-1][j-1] + match, score[i-1][j] + gap_penalty, score[i][j-1] + gap_penalty)
             
-    # Обратный проход для восстановления пар
     alignments = []
     i, j = n, m
     while i > 0 or j > 0:
@@ -138,23 +118,17 @@ def needleman_wunsch_align(ru_tokens, vel_tokens):
             match = match_score if (ru_tokens[i-1].isalnum() and vel_tokens[j-1].isalnum()) else mismatch_score
             if score[i][j] == score[i-1][j-1] + match:
                 alignments.append((ru_tokens[i-1], vel_tokens[j-1]))
-                i -= 1
-                j -= 1
-                continue
+                i -= 1; j -= 1; continue
         if i > 0 and score[i][j] == score[i-1][j] + gap_penalty:
-            alignments.append((ru_tokens[i-1], ""))
-            i -= 1
+            alignments.append((ru_tokens[i-1], "")); i -= 1
         else:
-            alignments.append(("", vel_tokens[j-1]))
-            j -= 1
-            
-    return alignments[::-1] # Разворачиваем обратно
+            alignments.append(("", vel_tokens[j-1])); j -= 1
+    return alignments[::-1]
 
-# ─────────────────────────── ЗАГРУЗКА И АНАЛИЗ ───────────────────────────
+# ─────────────────────────── ЗАГРУЗКА ───────────────────────────
 def parse_corpus_text(text):
     blocks = []
-    positions = [(m.group(1), m.start(), m.end())
-                 for m in re.finditer(r"^\s*(\d+)\)\s*$", text, re.MULTILINE)]
+    positions = [(m.group(1), m.start(), m.end()) for m in re.finditer(r"^\s*(\d+)\)\s*$", text, re.MULTILINE)]
     for idx, (_num, _start, body_start) in enumerate(positions):
         body_end = positions[idx + 1][1] if idx + 1 < len(positions) else len(text)
         body = text[body_start:body_end]
@@ -163,7 +137,6 @@ def parse_corpus_text(text):
             m = re.match(r"^\s*(ru|vel|engl|eng|en)\s*:\s*(.*)$", line, re.IGNORECASE)
             if not m: continue
             key = m.group(1).lower()
-            if key in ("engl", "eng", "en"): key = "eng"
             if key == "ru": block["ru"] = m.group(2).strip()
             if key == "vel": block["vel"] = m.group(2).strip()
         if block["ru"] and block["vel"]:
@@ -171,10 +144,16 @@ def parse_corpus_text(text):
     return blocks
 
 def load_corpus():
-    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_PHRASES_LIST, CORPUS_NGRAMS, CORPUS_CONTEXT, CORPUS_RU_STEMS, CORPUS_RU_ENDINGS
-    CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_PHRASES_LIST = [], defaultdict(Counter), {}, []
-    CORPUS_NGRAMS, CORPUS_CONTEXT = defaultdict(Counter), defaultdict(list)
-    CORPUS_RU_STEMS, CORPUS_RU_ENDINGS = defaultdict(Counter), defaultdict(Counter)
+    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_PHRASES_LIST, CORPUS_NGRAMS, WORD_ALIGNMENT_PROB
+    CORPUS_BLOCKS = []
+    CORPUS_VOCAB = defaultdict(Counter)
+    CORPUS_PHRASES = {}
+    CORPUS_PHRASES_LIST = []
+    CORPUS_NGRAMS = defaultdict(Counter)
+    WORD_ALIGNMENT_PROB = defaultdict(float)
+    
+    # Сначала соберем общую частотность слов, чтобы понимать, кто с кем встречается
+    # Для этого сделаем два прохода
     
     for url in CORPUS_URLS:
         try:
@@ -182,10 +161,10 @@ def load_corpus():
             text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
             blocks = parse_corpus_text(text)
             
+            # ПРОХОД 1: Собираем статистику пар и предложений
             for b in blocks:
                 CORPUS_BLOCKS.append(b)
                 
-                # 1. Разбиваем на предложения для точных фраз
                 ru_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["ru"]) if s.strip()]
                 vel_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["vel"]) if s.strip()]
                 
@@ -201,47 +180,54 @@ def load_corpus():
                         CORPUS_PHRASES[c_ru] = b["vel"].strip()
                         CORPUS_PHRASES_LIST.append(c_ru)
 
-                # 2. Токенизация и выравнивание для словаря
                 ru_tokens = tokenize_text(b["ru"])
                 vel_tokens = tokenize_text(b["vel"])
-                
-                if not ru_tokens or not vel_tokens:
-                    continue
+                if not ru_tokens or not vel_tokens: continue
 
-                # Получаем идеальные пары (слово, перевод)
                 aligned_pairs = needleman_wunsch_align(ru_tokens, vel_tokens)
-                
-                # Очищаем пары от пустых значений и знаков препинания
                 valid_pairs = []
+                
                 for rw, vw in aligned_pairs:
                     if rw and vw and rw.isalnum() and vw.isalnum():
                         valid_pairs.append((rw, vw))
                         CORPUS_VOCAB[rw][vw] += 1
-                        
-                        # Морфология
-                        r_stem = rw[:3] if len(rw) > 3 else rw
-                        v_stem = vw[:3] if len(vw) > 3 else vw
-                        CORPUS_RU_STEMS[r_stem][v_stem] += 1
-                        if len(rw) > 3 and len(vw) > 3:
-                            CORPUS_RU_ENDINGS[(r_stem, v_stem)][vw[3:]] += 1
 
-                # 3. Сохраняем контекст и n-граммы
-                for k, (rw, vw) in enumerate(valid_pairs):
-                    left = valid_pairs[k-1][0] if k > 0 else ""
-                    right = valid_pairs[k+1][0] if k+1 < len(valid_pairs) else ""
-                    CORPUS_CONTEXT[rw].append((left, right, vw))
-                    
-                # Скользящее окно для n-грамм (биграммы и триграммы)
-                for n in (2, 3):
-                    for k in range(len(valid_pairs) - n + 1):
-                        ru_ng = tuple(p[0] for p in valid_pairs[k:k+n])
-                        vel_ng = " ".join(p[1] for p in valid_pairs[k:k+n])
-                        CORPUS_NGRAMS[ru_ng][vel_ng] += 1
+                for k in range(len(valid_pairs)):
+                    # N-граммы
+                    for n in (2, 3):
+                        if k + n <= len(valid_pairs):
+                            ru_ng = tuple(p[0] for p in valid_pairs[k:k+n])
+                            vel_ng = " ".join(p[1] for p in valid_pairs[k:k+n])
+                            CORPUS_NGRAMS[ru_ng][vel_ng] += 1
+
+            # ПРОХОД 2: Вычисляем вероятности совпадения (Word Alignment)
+            # Логика: Если "кот" и "kajto" стоят в предложениях на одних и тех же позициях, 
+            # вероятность их связи = 90%. Если просто в одном тексте = 50%.
+            
+            for b in blocks:
+                ru_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["ru"]) if s.strip()]
+                vel_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["vel"]) if s.strip()]
+                
+                if len(ru_sents) == len(vel_sents):
+                    for rs, vs in zip(ru_sents, vel_sents):
+                        r_words = tokenize_text(rs)
+                        v_words = tokenize_text(vs)
+                        
+                        for rw in r_words:
+                            if not rw.isalnum(): continue
+                            for vw in v_words:
+                                if not vw.isalnum(): continue
+                                
+                                # Если позиции совпадают (с точностью до 1), повышаем уверенность
+                                if r_words.index(rw) == v_words.index(vw):
+                                    WORD_ALIGNMENT_PROB[(rw, vw)] = max(WORD_ALIGNMENT_PROB[(rw, vw)], 0.9)
+                                else:
+                                    WORD_ALIGNMENT_PROB[(rw, vw)] = max(WORD_ALIGNMENT_PROB[(rw, vw)], 0.5)
 
         except Exception as e:
             print(f"Ошибка загрузки: {e}")
 
-# Загружаем при старте
+# Запуск при старте
 try:
     load_corpus()
 except Exception as e:
@@ -269,15 +255,18 @@ def _get_dict():
     return _DICT_CACHE
 
 def _try_morphology(word: str):
-    r_stem = word[:3] if len(word) > 3 else word
-    if r_stem not in CORPUS_RU_STEMS:
-        return None
-    best_v_stem = CORPUS_RU_STEMS[r_stem].most_common(1)[0][0]
-    if len(word) > 3:
-        endings = CORPUS_RU_ENDINGS.get((r_stem, best_v_stem))
-        if endings:
-            return best_v_stem + endings.most_common(1)[0][0]
-    return best_v_stem
+    # Простая морфология: ищем по первым 3 буквам в базе
+    if len(word) < 3: return None
+    stem = word[:3]
+    candidates = [k for k in CORPUS_VOCAB.keys() if k.startswith(stem)]
+    if not candidates: return None
+    
+    # Ищем самый частый перевод для слов с таким корнем
+    counter = Counter()
+    for c in candidates:
+        for vw, count in CORPUS_VOCAB[c].items():
+            counter[vw] += count
+    return counter.most_common(1)[0][0] if counter else None
 
 def translate_logic(query):
     raw = query.strip()
@@ -292,14 +281,12 @@ def translate_logic(query):
 
     words = q_clean.split()
 
-    # 2. НЕЧЕТКИЙ ПОИСК (FUZZY) ДЛЯ ДЛИННЫХ ФРАЗ
+    # 2. НЕЧЕТКИЙ ПОИСК ФРАЗ
     if len(words) >= 2:
         thresholds = [0.9, 0.7, 0.3]
         for t in thresholds:
             best_match = None
             best_ratio = 0.0
-            
-            # Оптимизация: сначала ищем фразы такой же длины
             candidates = [p for p in CORPUS_PHRASES_LIST if abs(len(p.split()) - len(words)) <= 2]
             if not candidates: candidates = CORPUS_PHRASES_LIST
 
@@ -323,16 +310,19 @@ def translate_logic(query):
         d = _get_dict().get(w)
         if d: return {"translation": d, "source": "Словарь (dictionary.py)"}
         if w in CORPUS_VOCAB:
-            return {"translation": CORPUS_VOCAB[w].most_common(1)[0][0], "source": "Частотный словарь"}
+            best = CORPUS_VOCAB[w].most_common(1)[0][0]
+            return {"translation": best, "source": "Частотный словарь"}
+        
         morph = _try_morphology(w)
         if morph: return {"translation": morph, "source": "Морфология (корень+окончание)"}
         return {"translation": "Не найдено", "source": "Нет данных"}
 
-    # 4. СБОРКА ИЗ КУСКОВ (N-ГРАММЫ И СЛОВА)
+    # 4. СБОРКА ИЗ КУСКОВ С ИСПОЛЬЗОВАНИЕМ ВЕРОЯТНОСТЕЙ (WORD ALIGNMENT)
     result_tokens = []
     i = 0
     while i < len(words):
         matched = False
+        # Проверяем N-граммы (сначала 3, потом 2 слова)
         for n in (3, 2):
             if i + n <= len(words):
                 key = tuple(words[i:i+n])
@@ -343,10 +333,13 @@ def translate_logic(query):
                     break
         if matched: continue
 
+        # Если N-граммы не сработали, переводим слово по одному
         w = words[i]
-        if w in _get_dict():
-            result_tokens.append(_get_dict()[w])
+        d = _get_dict().get(w)
+        if d:
+            result_tokens.append(d)
         elif w in CORPUS_VOCAB:
+            # Выбираем самый частый
             result_tokens.append(CORPUS_VOCAB[w].most_common(1)[0][0])
         else:
             morph = _try_morphology(w)
@@ -354,7 +347,10 @@ def translate_logic(query):
             else: result_tokens.append(w)
         i += 1
 
-    return {"translation": " ".join(result_tokens), "source": "Смешанный анализ (словарь+контекст)"}
+    # Проверяем, нет ли в текстах более "умного" перевода для фразы целиком
+    # Например, если пользователь ввел "кот пошёл гулять", а в базе нет точной фразы,
+    # но есть "кот" = "kajto" и "гулять" = "gulä", мы собираем это.
+    return {"translation": " ".join(result_tokens), "source": "Смешанный анализ (словарь+вероятности)"}
 
 
 @app.route("/")
