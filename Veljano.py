@@ -17,30 +17,28 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Veljano NLP Engine (v4.1)</title>
+<title>Нейро-переводчик Veljano AI</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: 'Inter', -apple-system, sans-serif; background: #0f172a; min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; color: #f8fafc;}
-  .wrap { width: 100%; max-width: 650px; }
-  .card { background: #1e293b; padding: 30px; border-radius: 16px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5); border: 1px solid #334155; }
-  h2 { margin-top: 0; font-weight: 800; font-size: 24px; color: #38bdf8; display: flex; align-items: center; gap: 10px;}
-  h2 span { font-size: 12px; background: #38bdf8; color: #000; padding: 4px 8px; border-radius: 4px; font-weight: 900; letter-spacing: 1px;}
-  input { width: 100%; padding: 16px; margin-bottom: 20px; background: #0f172a; border: 2px solid #334155; border-radius: 10px; font-size: 16px; color: #fff; outline: none; transition: 0.3s; }
-  input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2); }
-  button { width: 100%; padding: 16px; background: #38bdf8; color: #0f172a; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: 800; transition: 0.2s; }
-  button:hover { background: #0ea5e9; }
-  .result { margin-top: 20px; padding: 20px; background: #0f172a; border-radius: 10px; display: none; border: 1px solid #334155; line-height: 1.6; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
+  .wrap { width: 100%; max-width: 600px; }
+  .card { background: #fff; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+  input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; }
+  input:focus { border-color: #667eea; }
+  button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; }
+  .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
-  .word { font-size: 24px; font-weight: 700; color: #e2e8f0; white-space: pre-wrap; margin-bottom: 12px; line-height: 1.4; }
-  .warning { color: #fbbf24; font-size: 13px; font-weight: 600; margin-top: 12px; padding: 12px; background: rgba(251, 191, 36, 0.1); border-left: 4px solid #fbbf24; border-radius: 4px;}
-  .source { font-size: 12px; color: #94a3b8; margin-top: 12px; font-family: monospace; background: #1e293b; padding: 8px; border-radius: 4px; display: inline-block;}
+  .word { font-size: 22px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px;}
+  .warning { color: #d97706; font-size: 13px; font-weight: bold; margin-top: 8px; padding: 8px; background: #fffbeb; border-left: 4px solid #d97706; border-radius: 4px;}
+  .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card">
-    <h2>Veljano NLP <span>v4.1</span></h2>
-    <input type="text" id="word" placeholder="Введите текст для перевода..." onkeypress="if(event.key==='Enter') doTranslate()">
+    <h2 style="margin-top:0; color:#333;">Нейро-переводчик</h2>
+    <!-- Исправленный текст-заглушка -->
+    <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
   </div>
@@ -49,10 +47,9 @@ HTML = r"""
   async function doTranslate() {
     const w = document.getElementById('word').value;
     if(!w.trim()) return;
-    
     const res = document.getElementById('result');
     res.className = 'result show';
-    res.innerHTML = '<div style="color:#38bdf8; font-weight:bold;">Анализ...</div>';
+    res.innerHTML = 'Думаю...';
     
     try {
       const r = await fetch('/api/translate', {
@@ -60,17 +57,19 @@ HTML = r"""
         headers: {'Content-Type': 'application/json'}, 
         body: JSON.stringify({word: w})
       });
-      if (!r.ok) throw new Error('HTTP Error: ' + r.status);
+      if (!r.ok) throw new Error('Ошибка сервера: ' + r.status);
       
       const d = await r.json();
       
       let html = `<div class="word">${d.translation}</div>`;
-      if (d.warning) html += `<div class="warning">⚠️ ${d.warning}</div>`;
-      html += `<div class="source">${d.source}</div>`;
+      if (d.warning) {
+          html += `<div class="warning">⚠️ ${d.warning}</div>`;
+      }
+      html += `<div class="source">Источник: ${d.source}</div>`;
       
       res.innerHTML = html;
     } catch (err) {
-      res.innerHTML = `<div style="color:#ef4444; font-weight:bold;">Ошибка: ${err.message}</div>`;
+      res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>`;
     }
   }
 </script>
@@ -79,9 +78,9 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-CORPUS_VOCAB = defaultdict(Counter)
-CORPUS_PHRASES = {}
-STRICT_DICTIONARY = {}
+CORPUS_VOCAB = defaultdict(Counter)       # Частотный словарь (все слова)
+CORPUS_PHRASES = {}                       # Точные фразы
+STRICT_DICTIONARY = {}                    # Строгие одиночные слова
 
 def clean_text(text):
     return re.sub(r"[^\w\s]", "", text.lower()).strip()
@@ -90,7 +89,6 @@ def tokenize(text):
     return re.findall(r"[\w'’]+", text.lower())
 
 def levenshtein_distance(s1, s2):
-    """Быстрый поиск опечаток"""
     if len(s1) < len(s2): return levenshtein_distance(s2, s1)
     if len(s2) == 0: return len(s1)
     previous_row = range(len(s2) + 1)
@@ -122,8 +120,8 @@ def parse_corpus_text(text):
     return blocks
 
 def load_corpus_sync():
-    """СИНХРОННАЯ загрузка. Выполняется 1 раз при старте сервера."""
-    print("[NLP] Загрузка базы знаний...")
+    """Мгновенная синхронная загрузка при старте сервера"""
+    print("[NLP] Начинаю загрузку базы...")
     for url in CORPUS_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -137,7 +135,7 @@ def load_corpus_sync():
                 ru_words = ru_clean.split()
                 vel_words = tokenize(vel_clean)
                 
-                # Строгий словарь (одиночные слова)
+                # Строгий словарь
                 if len(ru_words) == 1 and len(vel_words) == 1:
                     STRICT_DICTIONARY[ru_words[0]] = vel_clean
                     CORPUS_VOCAB[ru_words[0]][vel_clean] += 1
@@ -166,7 +164,7 @@ def load_corpus_sync():
             print(f"[NLP] ОШИБКА ЗАГРУЗКИ: {e}")
     return False
 
-# Загружаем СИНХРОННО (без потоков), чтобы Render не убил процесс
+# Загружаем синхронно при старте
 IS_LOADED = load_corpus_sync()
 
 
@@ -196,10 +194,10 @@ def translate_word_nlp(word):
     if word in CORPUS_VOCAB:
         return CORPUS_VOCAB[word].most_common(1)[0][0], "Частотный словарь"
         
-    # Поиск опечаток (Левенштейн) - только если слово длиннее 3 символов
+    # Поиск опечаток
     if len(word) > 3:
         best_typo = None
-        min_dist = 2 # Допускаем 1 ошибку
+        min_dist = 2
         for known_word in CORPUS_VOCAB.keys():
             if abs(len(known_word) - len(word)) <= 1:
                 dist = levenshtein_distance(word, known_word)
@@ -242,7 +240,7 @@ def translate_logic(query):
             if abs(len(known.split()) - len(s_clean.split())) > 1: continue
             
             score = SequenceMatcher(None, s_clean, known).ratio()
-            if score > best_score and score >= 0.8: # Подняли порог до 0.8 для точности
+            if score > best_score and score >= 0.8:
                 best_score = score
                 best_match = known
                 
@@ -263,7 +261,7 @@ def translate_logic(query):
 
     result = {
         "translation": " ".join(translated_parts),
-        "source": "NLP Engine v4.1 (Гибрид)"
+        "source": "NLP Гибридный анализ"
     }
     if warnings:
         result["warning"] = " | ".join(warnings)
@@ -278,7 +276,7 @@ def index():
 @app.route("/api/translate", methods=["POST"])
 def translate():
     if not IS_LOADED:
-        return jsonify({"translation": "Ошибка", "source": "Сервер", "warning": "Не удалось скачать базу текстов. Проверьте ссылку в коде."})
+        return jsonify({"translation": "Ошибка", "source": "Сервер", "warning": "Не удалось загрузить базу текстов."})
         
     data = request.get_json(silent=True) or {}
     return jsonify(translate_logic(data.get("word", "")))
