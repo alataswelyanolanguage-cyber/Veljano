@@ -201,3 +201,16 @@ Engl: — Hello, Alia! It’s been a long time since I saw you.
 — I’d love to! Let’s meet at three o’clock.
 
 — Agreed. See you tomorrow!
+
+22) 
+ru: здравствуй
+Vel: Bon tunô
+Engl: Good morning 
+23) 
+ru: Здравствуйте 
+Vel: Vejl-barkajvo 
+Engl: Hello
+24) 
+ru: Кот ест
+Vel: Kajto jesswes
+Engl: The cat is eating
