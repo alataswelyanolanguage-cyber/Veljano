@@ -36,7 +36,7 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Нейро-переводчик</h2>
+    <h2 style="margin-top:0; color:#333;">Нейро-переводчик PRO</h2>
     <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
@@ -48,7 +48,7 @@ HTML = r"""
     if(!w.trim()) return;
     const res = document.getElementById('result');
     res.className = 'result show';
-    res.innerHTML = 'Думаю...';
+    res.innerHTML = 'Анализ...';
     
     try {
       const r = await fetch('/api/translate', {
@@ -76,14 +76,17 @@ HTML = r"""
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
 CORPUS_VOCAB = defaultdict(Counter)       # Частотный словарь
-CORPUS_PHRASES = {}                       # Точные фразы
+CORPUS_PHRASES = {}                       # Точные фразы (с пунктуацией)
 STRICT_DICTIONARY = {}                    # Строгие одиночные слова
+CORPUS_BIGRAMS = defaultdict(Counter)     # Связки из 2-х слов (для умной сборки)
 
 def clean_text(text):
+    # Очищаем только для поиска ключей, сохраняя пунктуацию для вывода
     return re.sub(r"[^\w\s]", "", text.lower()).strip()
 
-def tokenize(text):
-    return re.findall(r"[\w'’]+", text.lower())
+def tokenize_with_punct(text):
+    # Разбиваем на слова и знаки препинания отдельно
+    return re.findall(r"[\w'’]+|[^\w\s]", text.lower())
 
 def parse_corpus_text(text):
     blocks = []
@@ -112,41 +115,32 @@ def load_corpus_sync():
             
             for b in blocks:
                 ru_clean = clean_text(b["ru"])
-                vel_clean = b["vel"].strip()
+                vel_raw = b["vel"].strip()
                 
                 ru_words = ru_clean.split()
-                vel_words = tokenize(vel_clean)
+                vel_words = re.findall(r"[\w'’]+", vel_raw.lower())
                 
-                # Строгий словарь (одиночные слова)
+                # 1. Строгий словарь (одиночные слова)
                 if len(ru_words) == 1 and len(vel_words) == 1:
-                    STRICT_DICTIONARY[ru_words[0]] = vel_clean
-                    CORPUS_VOCAB[ru_words[0]][vel_clean] += 1
+                    STRICT_DICTIONARY[ru_words[0]] = vel_raw
+                    CORPUS_VOCAB[ru_words[0]][vel_raw] += 1
                     continue
 
-                # Предложения (фразы)
-                ru_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["ru"]) if s.strip()]
-                vel_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', b["vel"]) if s.strip()]
+                # 2. Точные фразы (с сохранением оригинальной пунктуации)
+                if ru_clean:
+                    CORPUS_PHRASES[ru_clean] = vel_raw
                 
-                if len(ru_sents) == len(vel_sents) and len(ru_sents) > 0:
-                    for rs, vs in zip(ru_sents, vel_sents):
-                        c_rs = clean_text(rs)
-                        if c_rs:
-                            CORPUS_PHRASES[c_rs] = vs.strip()
-                            rw_list = tokenize(rs)
-                            vw_list = tokenize(vs)
-                            # Сохраняем отдельные слова из фразы в словарь (для сборки)
-                            if len(rw_list) == len(vw_list):
-                                for rw, vw in zip(rw_list, vw_list):
-                                    CORPUS_VOCAB[rw][vw] += 1
-                else:
-                    if ru_clean:
-                        CORPUS_PHRASES[ru_clean] = vel_clean
-                        rw_list = tokenize(b["ru"])
-                        vw_list = tokenize(b["vel"])
-                        if len(rw_list) == len(vw_list):
-                            for rw, vw in zip(rw_list, vw_list):
-                                CORPUS_VOCAB[rw][vw] += 1
-                                
+                # 3. Разбиение на слова для частотного словаря
+                if len(ru_words) == len(vel_words):
+                    for rw, vw in zip(ru_words, vel_words):
+                        CORPUS_VOCAB[rw][vw] += 1
+                        
+                    # 4. Биграммы (связки из 2 слов)
+                    for i in range(len(ru_words) - 1):
+                        ru_bg = (ru_words[i], ru_words[i+1])
+                        vel_bg = f"{vel_words[i]} {vel_words[i+1]}"
+                        CORPUS_BIGRAMS[ru_bg][vel_bg] += 1
+                        
             print("[NLP] База успешно загружена!")
             return True
         except Exception as e:
@@ -171,21 +165,41 @@ def _get_dict():
     return _DICT_CACHE
 
 def translate_word(word):
-    # 1. Строгий словарь
-    if word in STRICT_DICTIONARY:
-        return STRICT_DICTIONARY[word]
-    # 2. Словарь Python
-    if word in _get_dict():
-        return _get_dict()[word]
-    # 3. Частотный словарь (взятый из фраз)
-    if word in CORPUS_VOCAB:
-        return CORPUS_VOCAB[word].most_common(1)[0][0]
-    # 4. Морфология (поиск по первым 3 буквам, если слова нет)
-    for known_word in CORPUS_VOCAB.keys():
-        if len(word) > 3 and known_word.startswith(word[:3]):
-            return CORPUS_VOCAB[known_word].most_common(1)[0][0]
-            
-    return word # Если совсем не нашли
+    if word in STRICT_DICTIONARY: return STRICT_DICTIONARY[word]
+    if word in _get_dict(): return _get_dict()[word]
+    if word in CORPUS_VOCAB: return CORPUS_VOCAB[word].most_common(1)[0][0]
+    
+    # Морфология: ищем однокоренные слова (первые 3 буквы)
+    if len(word) > 3:
+        for known in CORPUS_VOCAB.keys():
+            if known.startswith(word[:3]):
+                return CORPUS_VOCAB[known].most_common(1)[0][0]
+                
+    return word
+
+def format_with_punctuation(ru_text, translated_words):
+    """Умная расстановка знаков препинания"""
+    ru_tokens = tokenize_with_punct(ru_text)
+    v_translated = list(translated_words)
+    
+    result = []
+    v_idx = 0
+    
+    for token in ru_tokens:
+        if re.match(r"[\w'’]+", token):
+            if v_idx < len(v_translated):
+                result.append(v_translated[v_idx])
+                v_idx += 1
+            else:
+                result.append(token)
+        else:
+            # Знак препинания приклеиваем к предыдущему слову
+            if result:
+                result[-1] += token
+            else:
+                result.append(token)
+                
+    return " ".join(result)
 
 def translate_logic(query):
     raw = query.strip()
@@ -194,57 +208,64 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
-    # 1. Проверка на точную фразу целиком
+    # 1. Поиск точной фразы целиком
     if q_clean in CORPUS_PHRASES:
-        return {"translation": CORPUS_PHRASES[q_clean], "source": "Точная фраза (100%)"}
+        # Если пользователь ввел с точкой/вопросом, а в базе их нет - вернем как в базе
+        return {"translation": CORPUS_PHRASES[q_clean], "source": "Точная фраза"}
 
-    # 2. Разбиваем на предложения
+    # 2. Разбиваем на предложения для поблочного анализа
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', raw) if s.strip()]
     translated_parts = []
-    warnings = []
+    used_bigrams = False
 
     for sent in sentences:
         s_clean = clean_text(sent)
-        if not s_clean: continue
         
-        # А. Проверяем, есть ли это предложение в базе точно
+        # А. Точное совпадение предложения
         if s_clean in CORPUS_PHRASES:
             translated_parts.append(CORPUS_PHRASES[s_clean])
             continue
             
-        # Б. Нечеткий поиск (Fuzzy) для всего предложения
+        # Б. Нечеткий поиск (Fuzzy)
         best_match = None
         best_score = 0.0
-        
         for known in CORPUS_PHRASES.keys():
-            # Ищем фразы такой же длины или +-1 слово
             if abs(len(known.split()) - len(s_clean.split())) > 1: continue
-            
             score = SequenceMatcher(None, s_clean, known).ratio()
-            if score > best_score and score >= 0.8:
+            if score > best_score and score >= 0.85: # Порог 85%
                 best_score = score
                 best_match = known
                 
         if best_match:
             translated_parts.append(CORPUS_PHRASES[best_match])
-            if best_score < 0.95:
-                warnings.append(f"Частичное совпадение ({int(best_score*100)}%)")
             continue
             
-        # В. ЕСЛИ НИЧЕГО НЕ НАШЛИ - ПЕРЕВОДИМ ПО СЛОВАМ (СБОРКА)
-        # Это спасет фразу "Как дела?", так как слова "как" и "дела" есть в базе
-        words = tokenize(sent)
-        word_translations = [translate_word(w) for w in words]
-        translated_parts.append(" ".join(word_translations))
+        # В. СБОРКА ИЗ БИГРАММ И СЛОВ (если точного нет)
+        ru_words = s_clean.split()
+        sent_translation = []
+        i = 0
+        while i < len(ru_words):
+            # Пробуем биграмму (2 слова)
+            if i + 1 < len(ru_words):
+                bg = (ru_words[i], ru_words[i+1])
+                if bg in CORPUS_BIGRAMS:
+                    sent_translation.append(CORPUS_BIGRAMS[bg].most_common(1)[0][0])
+                    i += 2
+                    used_bigrams = True
+                    continue
+            
+            # Если биграммы нет, переводим одно слово
+            sent_translation.append(translate_word(ru_words[i]))
+            i += 1
+            
+        # Расставляем знаки препинания
+        final_sent = format_with_punctuation(sent, sent_translation)
+        translated_parts.append(final_sent)
 
-    final_translation = " ".join(translated_parts)
     result = {
-        "translation": final_translation,
-        "source": "NLP Анализ (фразы + сборка слов)"
+        "translation": " ".join(translated_parts),
+        "source": "NLP Анализ (Сборка + Морфология)" if used_bigrams else "NLP Анализ (Пословный)"
     }
-    if warnings:
-        result["warning"] = " | ".join(warnings)
-        
     return result
 
 
