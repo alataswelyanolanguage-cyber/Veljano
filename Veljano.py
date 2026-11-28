@@ -17,28 +17,29 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI</title>
+<title>Нейро-переводчик Veljano AI (TM Engine)</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #0f172a, #1e1b4b); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; color: #e2e8f0;}
   .wrap { width: 100%; max-width: 600px; }
-  .card { background: #fff; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
-  input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; }
-  input:focus { border-color: #667eea; }
-  button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; }
-  .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
+  .card { background: #1e293b; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 1px solid #334155; }
+  input { width: 100%; padding: 14px; margin-bottom: 15px; background: #0f172a; border: 2px solid #334155; border-radius: 10px; font-size: 16px; color: #fff; outline: none; }
+  input:focus { border-color: #38bdf8; }
+  button { width: 100%; padding: 14px; background: #38bdf8; color: #0f172a; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; transition: 0.2s;}
+  button:hover { background: #0ea5e9; }
+  .result { margin-top: 15px; padding: 15px; background: #0f172a; border-radius: 10px; display: none; line-height: 1.5; border: 1px solid #334155;}
   .result.show { display: block; }
-  .word { font-size: 22px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px;}
-  .warning { color: #d97706; font-size: 13px; font-weight: bold; margin-top: 8px; padding: 8px; background: #fffbeb; border-left: 4px solid #d97706; border-radius: 4px;}
-  .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
+  .word { font-size: 22px; font-weight: bold; color: #38bdf8; white-space: pre-wrap; margin-bottom: 5px;}
+  .warning { color: #fbbf24; font-size: 13px; font-weight: bold; margin-top: 8px; padding: 8px; background: rgba(251, 191, 36, 0.1); border-left: 4px solid #fbbf24; border-radius: 4px;}
+  .source { font-size: 12px; color: #94a3b8; margin-top: 5px; font-family: monospace;}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Нейро-переводчик PRO</h2>
-    <input type="text" id="word" placeholder="Введите слово или фразу..." onkeypress="if(event.key==='Enter') doTranslate()">
-    <button onclick="doTranslate()">Перевести</button>
+    <h2 style="margin-top:0; color:#38bdf8;">Veljano TM Engine</h2>
+    <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
+    <button onclick="doTranslate()">Анализировать</button>
     <div class="result" id="result"></div>
   </div>
 </div>
@@ -48,25 +49,21 @@ HTML = r"""
     if(!w.trim()) return;
     const res = document.getElementById('result');
     res.className = 'result show';
-    res.innerHTML = 'Анализ...';
+    res.innerHTML = 'Анализ базы...';
     
     try {
       const r = await fetch('/api/translate', {
-        method: 'POST', 
-        headers: {'Content-Type': 'application/json'}, 
-        body: JSON.stringify({word: w})
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({word: w})
       });
-      if (!r.ok) throw new Error('Ошибка сервера: ' + r.status);
+      if (!r.ok) throw new Error('Ошибка сервера');
       
       const d = await r.json();
-      
       let html = `<div class="word">${d.translation}</div>`;
       if (d.warning) html += `<div class="warning">⚠️ ${d.warning}</div>`;
       html += `<div class="source">Источник: ${d.source}</div>`;
-      
       res.innerHTML = html;
     } catch (err) {
-      res.innerHTML = `<div style="color:red; font-weight:bold;">Сбой: ${err.message}</div>`;
+      res.innerHTML = `<div style="color:#ef4444;">Сбой: ${err.message}</div>`;
     }
   }
 </script>
@@ -75,18 +72,17 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-CORPUS_VOCAB = defaultdict(Counter)       # Частотный словарь
-CORPUS_PHRASES = {}                       # Точные фразы (с пунктуацией)
-STRICT_DICTIONARY = {}                    # Строгие одиночные слова
-CORPUS_BIGRAMS = defaultdict(Counter)     # Связки из 2-х слов (для умной сборки)
+CORPUS_PHRASES = {}         # {clean_ru: vel_raw} 100% точные фразы
+STRICT_DICTIONARY = {}      # {clean_word: vel_word} 100% слова
+WORD_ALIGNMENT = defaultdict(Counter) # {ru_word: Counter(vel_word)} - для позиционного анализа
+CONTEXT_MEMORY = defaultdict(Counter) # {ru_word + left + right: Counter(vel_word)} - для обучения
 
 def clean_text(text):
-    # Очищаем только для поиска ключей, сохраняя пунктуацию для вывода
-    return re.sub(r"[^\w\s]", "", text.lower()).strip()
+    text = text.lower().replace('ё', 'е')
+    return re.sub(r"[^\w\s]", "", text).strip()
 
-def tokenize_with_punct(text):
-    # Разбиваем на слова и знаки препинания отдельно
-    return re.findall(r"[\w'’]+|[^\w\s]", text.lower())
+def tokenize(text):
+    return re.findall(r"[\w'’]+", text.lower())
 
 def parse_corpus_text(text):
     blocks = []
@@ -105,8 +101,9 @@ def parse_corpus_text(text):
             blocks.append(block)
     return blocks
 
-def load_corpus_sync():
-    print("[NLP] Загрузка базы...")
+def load_and_learn():
+    """Предварительное обучение базы знаний (Pre-training)"""
+    print("[TM] Запуск обучения...")
     for url in CORPUS_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -117,37 +114,36 @@ def load_corpus_sync():
                 ru_clean = clean_text(b["ru"])
                 vel_raw = b["vel"].strip()
                 
-                ru_words = ru_clean.split()
-                vel_words = re.findall(r"[\w'’]+", vel_raw.lower())
-                
-                # 1. Строгий словарь (одиночные слова)
-                if len(ru_words) == 1 and len(vel_words) == 1:
-                    STRICT_DICTIONARY[ru_words[0]] = vel_raw
-                    CORPUS_VOCAB[ru_words[0]][vel_raw] += 1
-                    continue
-
-                # 2. Точные фразы (с сохранением оригинальной пунктуации)
+                # 1. Сохраняем точные фразы
                 if ru_clean:
                     CORPUS_PHRASES[ru_clean] = vel_raw
                 
-                # 3. Разбиение на слова для частотного словаря
+                ru_words = tokenize(b["ru"])
+                vel_words = tokenize(b["vel"])
+                
+                # 2. Запоминаем одиночные слова
+                if len(ru_words) == 1 and len(vel_words) == 1:
+                    STRICT_DICTIONARY[ru_words[0]] = vel_raw
+                    continue
+                    
+                # 3. Позиционный анализ и запоминание контекста (Пункт 2 твоего запроса)
                 if len(ru_words) == len(vel_words):
-                    for rw, vw in zip(ru_words, vel_words):
-                        CORPUS_VOCAB[rw][vw] += 1
+                    for i, (rw, vw) in enumerate(zip(ru_words, vel_words)):
+                        WORD_ALIGNMENT[rw][vw] += 1
                         
-                    # 4. Биграммы (связки из 2 слов)
-                    for i in range(len(ru_words) - 1):
-                        ru_bg = (ru_words[i], ru_words[i+1])
-                        vel_bg = f"{vel_words[i]} {vel_words[i+1]}"
-                        CORPUS_BIGRAMS[ru_bg][vel_bg] += 1
+                        # Запоминаем соседей (слово + левый сосед + правый сосед)
+                        left = ru_words[i-1] if i > 0 else ""
+                        right = ru_words[i+1] if i < len(ru_words)-1 else ""
+                        context_key = f"{rw}|{left}|{right}"
+                        CONTEXT_MEMORY[context_key][vw] += 1
                         
-            print("[NLP] База успешно загружена!")
+            print("[TM] Обучение завершено. База готова.")
             return True
         except Exception as e:
-            print(f"[NLP] ОШИБКА: {e}")
+            print(f"[TM] ОШИБКА: {e}")
     return False
 
-IS_LOADED = load_corpus_sync()
+IS_LOADED = load_and_learn()
 
 # ─────────────────────────── ЛОГИКА ПЕРЕВОДА ───────────────────────────
 _DICT_CACHE = None
@@ -164,42 +160,42 @@ def _get_dict():
             _DICT_CACHE = {}
     return _DICT_CACHE
 
-def translate_word(word):
+def translate_word_smart(word, left_word="", right_word=""):
+    """Умный перевод слова с учетом контекста (Пункт 2)"""
+    # 1. Точный словарь
     if word in STRICT_DICTIONARY: return STRICT_DICTIONARY[word]
     if word in _get_dict(): return _get_dict()[word]
-    if word in CORPUS_VOCAB: return CORPUS_VOCAB[word].most_common(1)[0][0]
     
-    # Морфология: ищем однокоренные слова (первые 3 буквы)
-    if len(word) > 3:
-        for known in CORPUS_VOCAB.keys():
-            if known.startswith(word[:3]):
-                return CORPUS_VOCAB[known].most_common(1)[0][0]
-                
+    # 2. Контекстный поиск (ищем именно этот контекст)
+    context_key = f"{word}|{left_word}|{right_word}"
+    if context_key in CONTEXT_MEMORY:
+        return CONTEXT_MEMORY[context_key].most_common(1)[0][0]
+        
+    # 3. Позиционный поиск (самый частый вариант)
+    if word in WORD_ALIGNMENT:
+        return WORD_ALIGNMENT[word].most_common(1)[0][0]
+        
     return word
 
-def format_with_punctuation(ru_text, translated_words):
-    """Умная расстановка знаков препинания"""
-    ru_tokens = tokenize_with_punct(ru_text)
-    v_translated = list(translated_words)
+def split_and_translate(words):
+    """
+    Пункт 3: Динамическое программирование.
+    Разбивает фразу на 2, 3, 4 части и ищет совпадения.
+    """
+    n = len(words)
     
-    result = []
-    v_idx = 0
-    
-    for token in ru_tokens:
-        if re.match(r"[\w'’]+", token):
-            if v_idx < len(v_translated):
-                result.append(v_translated[v_idx])
-                v_idx += 1
-            else:
-                result.append(token)
-        else:
-            # Знак препинания приклеиваем к предыдущему слову
-            if result:
-                result[-1] += token
-            else:
-                result.append(token)
+    # Пробуем найти от 1 до n частей
+    for k in range(1, n + 1):
+        # Генерируем все возможные комбинации разбиения (упрощенно - по 1 слову, 
+        # но здесь мы пробуем сначала длинные куски)
+        
+        # Простая эвристика: пробуем найти самую длинную фразу от начала
+        for length in range(min(4, n), 0, -1):
+            chunk = " ".join(words[:length])
+            if chunk in CORPUS_PHRASES:
+                return chunk, length
                 
-    return " ".join(result)
+    return None, 0
 
 def translate_logic(query):
     raw = query.strip()
@@ -208,66 +204,45 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
-    # 1. Поиск точной фразы целиком
+    # ── ПУНКТ 1: 100% ТОЧНАЯ ФРАЗА ──
     if q_clean in CORPUS_PHRASES:
-        # Если пользователь ввел с точкой/вопросом, а в базе их нет - вернем как в базе
-        return {"translation": CORPUS_PHRASES[q_clean], "source": "Точная фраза"}
+        return {"translation": CORPUS_PHRASES[q_clean], "source": "100% Точная фраза"}
 
-    # 2. Разбиваем на предложения для поблочного анализа
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', raw) if s.strip()]
-    translated_parts = []
-    used_bigrams = False
-
-    for sent in sentences:
-        s_clean = clean_text(sent)
+    # ── ПУНКТ 3: РАЗБИЕНИЕ И СБОРКА ──
+    # Если фразы нет, пытаемся найти самые длинные куски из базы
+    words = tokenize(raw)
+    result_parts = []
+    i = 0
+    
+    while i < len(words):
+        matched_length = 0
+        matched_translation = ""
         
-        # А. Точное совпадение предложения
-        if s_clean in CORPUS_PHRASES:
-            translated_parts.append(CORPUS_PHRASES[s_clean])
-            continue
-            
-        # Б. Нечеткий поиск (Fuzzy)
-        best_match = None
-        best_score = 0.0
-        for known in CORPUS_PHRASES.keys():
-            if abs(len(known.split()) - len(s_clean.split())) > 1: continue
-            score = SequenceMatcher(None, s_clean, known).ratio()
-            if score > best_score and score >= 0.85: # Порог 85%
-                best_score = score
-                best_match = known
+        # Ищем самый длинный кусок (до 4 слов), который есть в базе
+        for length in range(min(4, len(words) - i), 0, -1):
+            chunk = " ".join(words[i:i+length])
+            if chunk in CORPUS_PHRASES:
+                matched_length = length
+                matched_translation = CORPUS_PHRASES[chunk]
+                break
                 
-        if best_match:
-            translated_parts.append(CORPUS_PHRASES[best_match])
-            continue
-            
-        # В. СБОРКА ИЗ БИГРАММ И СЛОВ (если точного нет)
-        ru_words = s_clean.split()
-        sent_translation = []
-        i = 0
-        while i < len(ru_words):
-            # Пробуем биграмму (2 слова)
-            if i + 1 < len(ru_words):
-                bg = (ru_words[i], ru_words[i+1])
-                if bg in CORPUS_BIGRAMS:
-                    sent_translation.append(CORPUS_BIGRAMS[bg].most_common(1)[0][0])
-                    i += 2
-                    used_bigrams = True
-                    continue
-            
-            # Если биграммы нет, переводим одно слово
-            sent_translation.append(translate_word(ru_words[i]))
+        if matched_length > 0:
+            result_parts.append(matched_translation)
+            i += matched_length
+        else:
+            # Если куска нет, переводим слово с учетом контекста (Пункт 2)
+            left_w = words[i-1] if i > 0 else ""
+            right_w = words[i+1] if i < len(words)-1 else ""
+            result_parts.append(translate_word_smart(words[i], left_w, right_w))
             i += 1
-            
-        # Расставляем знаки препинания
-        final_sent = format_with_punctuation(sent, sent_translation)
-        translated_parts.append(final_sent)
 
-    result = {
-        "translation": " ".join(translated_parts),
-        "source": "NLP Анализ (Сборка + Морфология)" if used_bigrams else "NLP Анализ (Пословный)"
+    final_translation = " ".join(result_parts)
+    
+    return {
+        "translation": final_translation,
+        "source": "Динамическая сборка (TM Engine)",
+        "warning": "Фраза собрана по кускам, так как точного совпадения нет."
     }
-    return result
-
 
 @app.route("/")
 def index():
@@ -277,7 +252,6 @@ def index():
 def translate():
     if not IS_LOADED:
         return jsonify({"translation": "Ошибка", "source": "Сервер", "warning": "База не загрузилась."})
-        
     data = request.get_json(silent=True) or {}
     return jsonify(translate_logic(data.get("word", "")))
 
