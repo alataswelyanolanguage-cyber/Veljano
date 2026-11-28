@@ -214,3 +214,49 @@ Engl: Hello
 ru: Кот ест
 Vel: Kajto jesswes
 Engl: The cat is eating
+25) 
+ru: — Здравствуй, Мурад! Давно тебя не видел.
+
+— Здравствуй, Ибрагим! Да, я ездил к родственникам в горы.
+
+— Как там было?
+
+— Очень хорошо. Воздух чистый, вода холодная, люди добрые. Мы ходили в лес и собирали грибы.
+
+— А когда ты вернулся?
+
+— Вчера вечером. Устал, но доволен.
+
+— Приходи сегодня ко мне в гости. Попьём чай, поговорим.
+
+— Спасибо, обязательно приду.
+Vel: — Bon Tunô Murad!  Länŝ ïj ajnvïzzwïn twï. 
+
+— Bon Tunô, Ïbragïm! Ja, ïj gwen bajm rodsïimöj èm gajöj. 
+
+— Baj èjs län wïlln? 
+
+— Öä-lui. Heia hïswa, wajsa halidwa, lojt luiïnwa. Twïnz ïm lesöj baj gëbwïnz kohwo. 
+
+— A jen tü regwuns? 
+
+— Jügmarhentun.  Gëmödwans, abön mïluïnwa së. 
+
+— Kjamï’o mïj’m najtunô. Ĉajwum, parlïnwum. 
+
+— Djanke bon, loi kjamwuj
+Engl: — Hello, Murad! I haven’t seen you in a long time.
+
+— Hello, Ibrahim! Yes, I went to visit my relatives in the mountains.
+
+— How was it there?
+
+— It was great. The air is clean, the water is cold, and the people are kind. We went to the forest and picked mushrooms.
+
+— And when did you get back?
+
+— Yesterday evening. I’m tired, but I’m happy.
+
+— Come visit me today. Let’s have some tea and talk.
+
+— Thank you, I’ll definitely come.
