@@ -229,7 +229,7 @@ ru: — Здравствуй, Мурад! Давно тебя не видел.
 
 — Приходи сегодня ко мне в гости. Попьём чай, поговорим.
 
-— Спасибо, обязательно приду.
+— Спасибо большое, обязательно приду.
 Vel: — Bon Tunô Murad!  Länŝ ïj ajnvïzzwïn twï. 
 
 — Bon Tunô, Ïbragïm! Ja, ïj gwen bajm rodsïimöj èm gajöj. 
@@ -291,6 +291,18 @@ The cat does not answer. It just closes its eyes.
 Anna puts on her coat and takes her bag. She opens the door. Outside, it is cold and gray. She sighs and walks to the bus stop.
 On the bus, she looks out of the window. People are walking, cars are moving, and the city is waking up.
 "Maybe today will be a good day," she thinks.
+29) 
+ru: нет
+Vel: najn
+Engl: no
+30)
+ru: да
+Vel: ja
+Engl: yes 
+31) 
+ru: круто 
+Vel: cool
+Engl: cool
 
 
 
