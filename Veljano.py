@@ -16,7 +16,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v6.0 Ultimate)</title>
+<title>Нейро-переводчик Veljano AI (v6.1 Ultimate)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -35,7 +35,7 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Переводчик v6.0</h2>
+    <h2 style="margin-top:0; color:#333;">Переводчик v6.1</h2>
     <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
@@ -68,11 +68,11 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-PHRASE_DICT = {}                        # 100% точные фразы и предложения
-STRICT_DICT = {}                        # 100% точные одиночные слова
-WORD_ALIGNMENT = defaultdict(Counter)   # Позиции (слово -> слово)
-CONTEXT_MEMORY = defaultdict(Counter)   # Контекст (слово|слева|справа -> слово)
-GENERATED_NGRAMS = defaultdict(Counter) # Сгенерированные фразы (2,3,4 слова)
+PHRASE_DICT = {}                        # 100% точные фразы (Пункт 1)
+STRICT_DICT = {}                        # 100% одиночные слова (Пункт 1)
+WORD_ALIGNMENT = defaultdict(Counter)   # Позиции (Пункт 2 и 5)
+CONTEXT_MEMORY = defaultdict(Counter)   # Контекст (Пункт 2)
+GENERATED_NGRAMS = defaultdict(Counter) # Сгенерированные фразы (Пункт 4)
 
 def clean_text(text):
     text = text.lower().replace('ё', 'е')
@@ -81,15 +81,14 @@ def clean_text(text):
 def tokenize(text):
     return re.findall(r"[\w'’]+", text.lower())
 
-# ─────────────────────────── ПАРСЕР СТРОК ───────────────────────────
+# ─────────────────────────── ПАРСЕР СТРОК (ПУНКТ 5) ───────────────────────────
 def parse_corpus_lines(text):
-    """Строгий построчный парсер (1=1, 2=2)"""
+    """Строгий построчный парсер (Блок N: 1-я строка = 1-й строке)"""
     blocks = []
     # Ищем блоки вида "1)", "2)" и т.д.
     parts = re.split(r"^\s*(\d+)\)\s*$", text, flags=re.MULTILINE)
     
     for i in range(1, len(parts), 2):
-        block_num = parts[i]
         block_text = parts[i+1]
         
         ru_lines = []
@@ -109,7 +108,7 @@ def parse_corpus_lines(text):
                 elif current_lang == "vel":
                     vel_lines.append(content)
             else:
-                # Если это продолжение строки без префикса (например, перенос текста)
+                # Если это продолжение строки без префикса
                 if current_lang == "ru" and ru_lines:
                     ru_lines[-1] += " " + line
                 elif current_lang == "vel" and vel_lines:
@@ -129,33 +128,35 @@ def train_engine():
             blocks = parse_corpus_lines(text)
             
             for block in blocks:
-                # Строгое сопоставление строк: 1-я с 1-й, 2-я со 2-й
+                # ЖЕСТКОЕ ВЫРАВНИВАНИЕ СТРОК: 1=1, 2=2
                 for r_line, v_line in zip(block["ru"], block["vel"]):
                     c_r = clean_text(r_line)
                     if not c_r: continue
                     
-                    # ПУНКТ 1: Сохраняем 100% совпадение строки
+                    # ПУНКТ 1: Сохраняем 100% совпадение
                     PHRASE_DICT[c_r] = v_line
                     
                     r_words = tokenize(r_line)
                     v_words = tokenize(v_line)
                     
-                    # ПУНКТ 2: Позиционный анализ (3-е = 3-му)
+                    # ПУНКТ 2 и 5: Позиционный анализ (3-е = 3-му)
                     if len(r_words) == len(v_words):
                         for i, (rw, vw) in enumerate(zip(r_words, v_words)):
+                            # Если слово одиночное
+                            if len(r_words) == 1:
+                                STRICT_DICT[rw] = v_line
+                                
                             WORD_ALIGNMENT[rw][vw] += 1
                             
-                            # Запоминаем контекст (соседей)
+                            # Контекст (соседи)
                             left = r_words[i-1] if i > 0 else ""
                             right = r_words[i+1] if i < len(r_words)-1 else ""
                             CONTEXT_MEMORY[f"{rw}|{left}|{right}"][vw] += 1
                             
-                    # ПУНКТ 4: Генерируем все возможные фразы (N-граммы) заранее
-                    # Чтобы потом не искать по словам, а брать готовые куски
+                    # ПУНКТ 4: Генерируем N-граммы (2, 3, 4 слова) заранее
                     for n in (2, 3, 4):
                         for i in range(len(r_words) - n + 1):
                             r_chunk = " ".join(r_words[i:i+n])
-                            # Если кол-во слов совпадает, берем кусок из вэльянского
                             if i+n <= len(v_words):
                                 v_chunk = " ".join(v_words[i:i+n])
                                 GENERATED_NGRAMS[r_chunk][v_chunk] += 1
@@ -184,20 +185,25 @@ def _get_dict():
     return _DICT_CACHE
 
 def translate_word_smart(word, left_word="", right_word=""):
-    """Перевод слова с учетом позиции и контекста"""
+    """Перевод слова (Пункты 1, 2, 5)"""
+    # 1. Точный словарь
     if word in STRICT_DICT: return STRICT_DICT[word]
     if word in _get_dict(): return _get_dict()[word]
     
+    # 2. Контекст
     ctx_key = f"{word}|{left_word}|{right_word}"
     if ctx_key in CONTEXT_MEMORY: return CONTEXT_MEMORY[ctx_key].most_common(1)[0][0]
+    
+    # 3. Позиция (если нет контекста)
     if word in WORD_ALIGNMENT: return WORD_ALIGNMENT[word].most_common(1)[0][0]
     
+    # 5. Если вообще ничего нет - возвращаем как есть (в крайнем случае)
     return word
 
 # ─────────────────────────── ПУНКТ 3: РАЗБИЕНИЕ ───────────────────────────
 def split_and_find(words):
     """
-    Разбивает фразу на 2, 3, 4... части, чтобы найти максимально длинные совпадения.
+    Разбивает фразу на 2, 3, 4... части, чтобы найти совпадения.
     """
     n = len(words)
     result_parts = []
@@ -206,17 +212,17 @@ def split_and_find(words):
     while i < n:
         matched = False
         
-        # 1. Проверяем точное совпадение целой фразы (если это конец строки)
+        # Проверяем, может быть вся оставшаяся фраза есть в базе?
         whole_phrase = " ".join(words[i:])
         if whole_phrase in PHRASE_DICT:
             result_parts.append(PHRASE_DICT[whole_phrase])
             break
             
-        # 2. Пытаемся найти самые длинные куски (сначала по 4 слова, потом 3, 2, 1)
+        # Ищем самые длинные куски (4 -> 3 -> 2 -> 1)
         for length in range(min(4, n - i), 0, -1):
             chunk = " ".join(words[i:i+length])
             
-            # Ищем в сохраненных N-граммах (пункт 4)
+            # Если нашли в сгенерированных фразах
             if chunk in GENERATED_NGRAMS:
                 best_v = GENERATED_NGRAMS[chunk].most_common(1)[0][0]
                 result_parts.append(best_v)
@@ -227,7 +233,7 @@ def split_and_find(words):
         if matched:
             continue
             
-        # 3. Если куска нет, переводим слово с контекстом (пункт 2)
+        # Если куска нет - переводим слово с контекстом
         left_w = words[i-1] if i > 0 else ""
         right_w = words[i+1] if i < n-1 else ""
         result_parts.append(translate_word_smart(words[i], left_w, right_w))
@@ -242,18 +248,18 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
-    # ── ПУНКТ 1: 100% ТОЧНАЯ ФРАЗА ──
+    # ── ПУНКТ 1: 100% СОВПАДЕНИЕ ──
     if q_clean in PHRASE_DICT:
         return {"translation": PHRASE_DICT[q_clean], "source": "100% Точная фраза"}
 
-    # ── ПУНКТ 3: РАЗБИЕНИЕ ДЛИННОЙ ФРАЗЫ ──
+    # ── ПУНКТ 3: РАЗБИЕНИЕ И СБОРКА ──
     words = tokenize(raw)
     final_translation = split_and_find(words)
     
     return {
         "translation": final_translation,
         "source": "Сборка по частям (N-граммы)",
-        "warning": "Точного совпадения нет, фраза собрана по кускам."
+        "warning": "Фраза собрана по кускам (точного совпадения нет)."
     }
 
 @app.route("/")
