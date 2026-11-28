@@ -122,4 +122,8 @@ DICTIONARY = {
     "what": {"translation": "Èjs", "pronunciation": "ɛjs"},
     "什么": {"translation": "Èjs", "pronunciation": "ɛjs"},
 
+    "это": {"translation": "Èjz", "pronunciation": "ɛjz"},
+    "this": {"translation": "Èjz", "pronunciation": "ɛjz"},
+    "这": {"translation": "Èjz", "pronunciation": "ɛjz"},
+
 }
