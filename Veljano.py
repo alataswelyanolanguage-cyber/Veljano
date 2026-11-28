@@ -1,5 +1,4 @@
 from flask import Flask, render_template_string, request, jsonify
-from difflib import get_close_matches
 from collections import Counter, defaultdict
 import urllib.request
 import re
@@ -8,9 +7,7 @@ import os
 from dictionary import DICTIONARY
 
 app = Flask(__name__)
-FUZZY_CUTOFF = 0.6
 
-# Ссылка на твой файл с текстами
 CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
@@ -76,13 +73,8 @@ HTML = r"""
     res.innerHTML = 'Думаю...';
     const r = await fetch('/api/translate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({word:w})});
     const d = await r.json();
-    if (d.mode === 'single') {
-      res.innerHTML = `<div class="word">${d.translation}</div>
-                       <div class="source">Источник: ${d.source}</div>`;
-    } else {
-      res.innerHTML = `<div class="word">${d.translation}</div>
-                       <div class="source">Источник: ${d.source}</div>`;
-    }
+    res.innerHTML = `<div class="word">${d.translation}</div>
+                     <div class="source">Источник: ${d.source}</div>`;
   }
   async function loadCorpus() {
     document.getElementById('status').innerText = 'Загрузка...';
@@ -105,35 +97,92 @@ HTML = r"""
 </html>
 """
 
-# --- БАЗА ЗНАНИЙ ---
+# ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
 CORPUS_BLOCKS = []
-# Словарь, построенный из текстов: {русское_слово: Counter({вэльянское_слово: частота})}
+# слово → Counter(форма в вэльянском → частота)
 CORPUS_VOCAB = defaultdict(Counter)
-# Словарь целых фраз: {"я иду в дом": "Ï gwi im djomöj"}
+# точные фразы (нижний регистр, без пунктуации) → перевод
 CORPUS_PHRASES = {}
+# n-граммы (2 и 3 слова) для контекстного перевода:
+# (ru_w1, ru_w2) → Counter(vel_w1 + " " + vel_w2)
+CORPUS_NGRAMS = defaultdict(Counter)
+# «позиционная память»: для русского слова храним пары (ru-сосед слева, vel-слово, ru-сосед справа)
+CORPUS_CONTEXT = defaultdict(list)
+
+
+def _norm_ru(text: str) -> str:
+    """Нормализация русского текста: нижний регистр, только буквы/пробелы."""
+    return re.sub(r"[^\w\s]", "", text.lower()).strip()
+
 
 def parse_corpus_text(text):
     blocks = []
-    positions = [(m.group(1), m.start(), m.end()) for m in re.finditer(r"^\s*(\d+)\)\s*$", text, re.MULTILINE)]
-    for idx, (num, _start, body_start) in enumerate(positions):
+    positions = [(m.group(1), m.start(), m.end())
+                 for m in re.finditer(r"^\s*(\d+)\)\s*$", text, re.MULTILINE)]
+    for idx, (_num, _start, body_start) in enumerate(positions):
         body_end = positions[idx + 1][1] if idx + 1 < len(positions) else len(text)
         body = text[body_start:body_end]
         block = {"ru": "", "vel": ""}
         for line in body.splitlines():
             m = re.match(r"^\s*(ru|vel|engl|eng|en)\s*:\s*(.*)$", line, re.IGNORECASE)
-            if not m: continue
+            if not m:
+                continue
             key = m.group(1).lower()
-            if key in ("engl", "eng", "en"): key = "eng"
-            if key == "ru": block["ru"] = m.group(2).strip()
-            if key == "vel": block["vel"] = m.group(2).strip()
+            if key in ("engl", "eng", "en"):
+                key = "eng"
+            if key == "ru":
+                block["ru"] = m.group(2).strip()
+            if key == "vel":
+                block["vel"] = m.group(2).strip()
         if block["ru"] and block["vel"]:
             blocks.append(block)
     return blocks
 
+
+def _align_words(ru_words, vel_words):
+    """
+    Возвращает список пар (ru_word, vel_word) для одного блока.
+    Если длины равны — прямая пара.
+    Если нет — жадное выравнивание по нормализованной длине,
+    чтобы не терять слова (простое приближение).
+    """
+    if len(ru_words) == len(vel_words):
+        return list(zip(ru_words, vel_words))
+    pairs = []
+    if not ru_words or not vel_words:
+        return pairs
+    # жадное выравнивание по позициям
+    i = j = 0
+    while i < len(ru_words) and j < len(vel_words):
+        # сдвигаем пропорционально
+        ru_prog = (i + 1) / len(ru_words)
+        vel_prog = (j + 1) / len(vel_words)
+        pairs.append((ru_words[i], vel_words[j]))
+        if ru_prog < vel_prog:
+            i += 1
+        elif vel_prog < ru_prog:
+            j += 1
+        else:
+            i += 1
+            j += 1
+    while i < len(ru_words):
+        pairs.append((ru_words[i], ""))
+        i += 1
+    while j < len(vel_words):
+        pairs.append(("", vel_words[j]))
+        j += 1
+    return pairs
+
+
 def load_corpus():
-    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES
-    CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES = [], defaultdict(Counter), {}
+    global CORPUS_BLOCKS, CORPUS_VOCAB, CORPUS_PHRASES, CORPUS_NGRAMS, CORPUS_CONTEXT
+    CORPUS_BLOCKS = []
+    CORPUS_VOCAB = defaultdict(Counter)
+    CORPUS_PHRASES = {}
+    CORPUS_NGRAMS = defaultdict(Counter)
+    CORPUS_CONTEXT = defaultdict(list)
     loaded = 0
+
     for url in CORPUS_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -142,93 +191,191 @@ def load_corpus():
             loaded += 1
             for b in blocks:
                 CORPUS_BLOCKS.append(b)
-                ru_clean = re.sub(r"[^\w\s]", "", b["ru"].lower()).strip()
+                ru_clean = _norm_ru(b["ru"])
                 vel_clean = b["vel"].strip()
-                
-                # Сохраняем целые фразы
-                if ru_clean:
-                    CORPUS_PHRASES[ru_clean] = vel_clean
-                
-                # Сопоставляем слова
+                if not ru_clean or not vel_clean:
+                    continue
+
+                # 1) целая фраза
+                CORPUS_PHRASES[ru_clean] = vel_clean
+
+                # 2) слова
                 ru_words = ru_clean.split()
                 vel_words = vel_clean.split()
-                if len(ru_words) == len(vel_words):
-                    for rw, vw in zip(ru_words, vel_words):
+                pairs = _align_words(ru_words, vel_words)
+
+                # одиночные слова
+                for rw, vw in pairs:
+                    if rw and vw:
                         CORPUS_VOCAB[rw][vw] += 1
+
+                # 3) контекст (левое/правое окружение) — ключ: (rw, left, right)
+                for k, (rw, vw) in enumerate(pairs):
+                    if not rw or not vw:
+                        continue
+                    left = pairs[k - 1][0] if k > 0 else ""
+                    right = pairs[k + 1][0] if k + 1 < len(pairs) else ""
+                    CORPUS_CONTEXT[rw].append((left, right, vw))
+
+                # 4) биграммы и триграммы (для контекстного перевода фраз)
+                for n in (2, 3):
+                    for k in range(0, len(ru_words) - n + 1):
+                        ru_ng = tuple(ru_words[k:k + n])
+                        # берём соответствующие вэльянские слова из pairs (по ru-слову)
+                        vel_ng = []
+                        ok = True
+                        for rw in ru_ng:
+                            # ищем первое вхождение rw в парах, начиная с k
+                            found = None
+                            for idx_ in range(k, len(pairs)):
+                                if pairs[idx_][0] == rw and pairs[idx_][1]:
+                                    found = pairs[idx_][1]
+                                    break
+                            if not found:
+                                ok = False
+                                break
+                            vel_ng.append(found)
+                        if ok:
+                            CORPUS_NGRAMS[ru_ng][" ".join(vel_ng)] += 1
         except Exception as e:
             print("Ошибка загрузки:", e)
+
     return loaded, len(CORPUS_BLOCKS)
 
-# --- ПЕРЕВОДЧИК ---
-def translate_logic(query):
-    q = query.strip().lower()
-    q_clean = re.sub(r"[^\w\s]", "", q).strip()
-    
-    # 1. Проверка целой фразы
-    if q_clean in CORPUS_PHRASES:
-        return {"translation": CORPUS_PHRASES[q_clean], "source": "База текстов (точная фраза)"}
 
-    words = q.split()
-    
-    # 2. Одно слово
+# ─────────────────────────── ПЕРЕВОДЧИК ───────────────────────────
+def _dict_lookup(word: str):
+    """Поиск в dictionary.py: прямое совпадение, потом без регистра/пунктуации."""
+    if word in DICTIONARY:
+        entry = DICTIONARY[word]
+        return entry["translation"] if isinstance(entry, dict) else entry
+    low = word.lower()
+    for key, val in DICTIONARY.items():
+        if key.lower() == low:
+            return val["translation"] if isinstance(val, dict) else val
+    return None
+
+
+def translate_logic(query):
+    raw = query.strip()
+    if not raw:
+        return {"translation": "", "source": ""}
+
+    q_clean = _norm_ru(raw)
+    if not q_clean:
+        return {"translation": raw, "source": "Нет букв"}
+
+    # ── 1. Одно слово ──────────────────────────────────────────────
+    words = q_clean.split()
     if len(words) == 1:
         w = words[0]
-        w_clean = re.sub(r"[^\w\s]", "", w)
-        # Ищем в словаре
-        if w_clean in DICTIONARY:
-            return {"translation": DICTIONARY[w_clean]["translation"], "source": "Словарь (dictionary.py)"}
-        # Ищем в текстах
-        if w_clean in CORPUS_VOCAB:
-            best = CORPUS_VOCAB[w_clean].most_common(1)[0][0]
-            return {"translation": best, "source": "Тексты (самое частое совпадение)"}
+        # 1a. dictionary.py
+        d = _dict_lookup(w)
+        if d:
+            return {"translation": d, "source": "Словарь (dictionary.py)"}
+        # 1b. самый частый вариант из корпуса
+        if w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
+            best, cnt = CORPUS_VOCAB[w].most_common(1)[0]
+            return {"translation": best, "source": f"Тексты (частотность: {cnt})"}
         return {"translation": "Не найдено", "source": "Нет данных"}
 
-    # 3. Фраза (смешанный анализ)
-    translated_words = []
-    for w in words:
-        w_clean = re.sub(r"[^\w\s]", "", w)
-        if not w_clean: continue
-        
-        # Сначала словарь
-        if w_clean in DICTIONARY:
-            translated_words.append(DICTIONARY[w_clean]["translation"])
-        # Потом тексты (частотность)
-        elif w_clean in CORPUS_VOCAB:
-            best = CORPUS_VOCAB[w_clean].most_common(1)[0][0]
-            translated_words.append(best)
+    # ── 2. Точная фраза ───────────────────────────────────────────
+    if q_clean in CORPUS_PHRASES:
+        return {"translation": CORPUS_PHRASES[q_clean],
+                "source": "База текстов (точная фраза)"}
+
+    # ── 3. Фраза: проходим по n-граммам (жадно, сначала длинные) ─
+    result_tokens = []
+    i = 0
+    n_words = len(words)
+    used_ngram = False
+
+    while i < n_words:
+        matched = False
+        # пробуем 3-грамму, потом 2-грамму, потом слово
+        for n in (3, 2):
+            if i + n > n_words:
+                continue
+            key = tuple(words[i:i + n])
+            if key in CORPUS_NGRAMS and CORPUS_NGRAMS[key]:
+                best_ng = CORPUS_NGRAMS[key].most_common(1)[0][0]
+                result_tokens.append(best_ng)
+                i += n
+                matched = True
+                used_ngram = True
+                break
+
+        if matched:
+            continue
+
+        # одиночное слово
+        w = words[i]
+        d = _dict_lookup(w)
+        if d:
+            result_tokens.append(d)
+        elif w in CORPUS_VOCAB and CORPUS_VOCAB[w]:
+            result_tokens.append(CORPUS_VOCAB[w].most_common(1)[0][0])
         else:
-            translated_words.append(w_clean)
-            
-    return {"translation": " ".join(translated_words), "source": "Смешанный анализ (Словарь + Частотность текстов)"}
+            # пробуем найти форму по контексту (соседние русские слова)
+            left = words[i - 1] if i > 0 else ""
+            right = words[i + 1] if i + 1 < n_words else ""
+            form = None
+            if w in CORPUS_CONTEXT:
+                # ищем точное совпадение контекста
+                for l, r, vw in CORPUS_CONTEXT[w]:
+                    if l == left and r == right:
+                        form = vw
+                        break
+                if form is None:
+                    for l, r, vw in CORPUS_CONTEXT[w]:
+                        if l == left or r == right:
+                            form = vw
+                            break
+                if form is None:
+                    form = CORPUS_VOCAB[w].most_common(1)[0][0]
+            if form:
+                result_tokens.append(form)
+            else:
+                result_tokens.append(w)  # оставляем как есть
+        i += 1
+
+    source = "Смешанный анализ (n-граммы корпуса + словарь)"
+    if not used_ngram:
+        source = "Смешанный анализ (словарь + частотность корпуса)"
+    return {"translation": " ".join(result_tokens), "source": source}
 
 
 @app.route("/")
 def index():
     return render_template_string(HTML)
 
+
 @app.route("/api/translate", methods=["POST"])
 def translate():
     data = request.get_json(silent=True) or {}
-    query = data.get("word", "")
-    if not query: return jsonify({"translation": "", "source": ""})
-    return jsonify(translate_logic(query))
+    return jsonify(translate_logic(data.get("word", "")))
+
 
 @app.route("/api/corpus/load", methods=["POST"])
 def corpus_load():
     loaded, blocks = load_corpus()
     return jsonify({"files_loaded": loaded, "blocks": blocks})
 
+
 @app.route("/api/corpus/analyze", methods=["POST"])
 def corpus_analyze():
-    if not CORPUS_BLOCKS: return jsonify({"ok": False, "error": "Сначала загрузите тексты"})
-    report = f"--- СТАТИСТИКА ---\nБлоков: {len(CORPUS_BLOCKS)}\n\n"
-    report += "--- ИЗУЧЕННЫЕ СЛОВА ---\n"
+    if not CORPUS_BLOCKS:
+        return jsonify({"ok": False, "error": "Сначала загрузите тексты"})
+    report = f"--- СТАТИСТИКА ---\nБлоков: {len(CORPUS_BLOCKS)}\n"
+    report += f"Слов в словаре корпуса: {len(CORPUS_VOCAB)}\n"
+    report += f"n-грамм (2-3 слова): {len(CORPUS_NGRAMS)}\n\n"
+    report += "--- ИЗУЧЕННЫЕ СЛОВА (топ-20) ---\n"
     for ru_word, vel_counter in list(CORPUS_VOCAB.items())[:20]:
         best_vel = vel_counter.most_common(1)[0][0]
         report += f"{ru_word} -> {best_vel}\n"
     return jsonify({"ok": True, "report": report})
 
+
 if __name__ == "__main__":
-    # Автоматически загружаем тексты при старте сервера
-    load_corpus() 
+    load_corpus()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
