@@ -64,7 +64,7 @@ DICTIONARY = {
     "sofa": {"translation": "Sojfa", "pronunciation": "ˈsojˌfa"},
     "沙发": {"translation": "Sojfa", "pronunciation": "ˈsojˌfa"},
 
-    # Буква И
+
     "и": {"translation": "Baj", "pronunciation": "baj"},
     "and": {"translation": "Baj", "pronunciation": "baj"},
     "和": {"translation": "Baj", "pronunciation": "baj"},
@@ -73,7 +73,6 @@ DICTIONARY = {
     "or": {"translation": "Bajlï", "pronunciation": "ˈbajˌlʲɪ"},
     "或": {"translation": "Bajlï", "pronunciation": "ˈbajˌlʲɪ"},
 
-    # Буква Й
     "йод": {"translation": "Jodô", "pronunciation": "jod"},
     "iodine": {"translation": "Jodô", "pronunciation": "jod"},
     "碘": {"translation": "Jodô", "pronunciation": "jod"},
@@ -81,7 +80,7 @@ DICTIONARY = {
     "йот": {"translation": "Jod", "pronunciation": "jod"},
     "yod": {"translation": "Jod", "pronunciation": "jod"},
 
-    # Буква С
+
     "стол": {"translation": "Stojlo", "pronunciation": "ˈstojˌlə"},
     "table": {"translation": "Stojlo", "pronunciation": "ˈstojˌlə"},
     "桌子": {"translation": "Stojlo", "pronunciation": "ˈstojˌlə"},
@@ -102,4 +101,25 @@ DICTIONARY = {
         "translation": "Stujl (форм.), Stujlô (неформ.)",
         "pronunciation": "stujl"
     },
+
+    "как дела": {"translation": "Èjs veljanto", "pronunciation": "ɛjs vɛˈljanto"},
+    "how are you": {"translation": "Èjs veljanto", "pronunciation": "ɛjs vɛˈljanto"},
+    "你好吗": {"translation": "Èjs veljanto", "pronunciation": "ɛjs vɛˈljanto"},
+
+    # Буква К
+    "как": {"translation": "Èjt", "pronunciation": "ɛjt"},
+    "how": {"translation": "Èjt", "pronunciation": "ɛjt"},
+    "如何": {"translation": "Èjt", "pronunciation": "ɛjt"},
+
+
+    "человек": {"translation": "Jalo", "pronunciation": "ˈjalo"},
+    "human": {"translation": "Jalo", "pronunciation": "ˈjalo"},
+    "person": {"translation": "Jalo", "pronunciation": "ˈjalo"},
+    "人": {"translation": "Jalo", "pronunciation": "ˈjalo"},
+
+
+    "что": {"translation": "Èjs", "pronunciation": "ɛjs"},
+    "what": {"translation": "Èjs", "pronunciation": "ɛjs"},
+    "什么": {"translation": "Èjs", "pronunciation": "ɛjs"},
+
 }
