@@ -335,7 +335,18 @@ Engl: dog
 ru: здравствуй
 Vel: bon tunô
 Engl: hello
-
+40) 
+ru: играю в тетрис
+Vel: tetrïswï
+Engl: I play tetris 
+41) 
+ru: в туалете 
+Vel: tojletwo
+Engl: In the toilet
+42) 
+ru: я в туалете 
+Vel: Ï tojletwï
+Engl: I’m in the bathroom
 
 
 
