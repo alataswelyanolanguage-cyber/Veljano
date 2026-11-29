@@ -347,7 +347,10 @@ Engl: In the toilet
 ru: я в туалете 
 Vel: Ï tojletwï
 Engl: I’m in the bathroom
-
+43)
+ru: Я обучаюсь и иду к бабушке 
+Vel: Ï ŝuizwï baj gwï bajm avïä
+Engl: I’m studying and then I’m going to my grandmother’s.
 
 
 
