@@ -323,9 +323,14 @@ Engl: one
 ru: два три четыре
 Vel: djev troja ĉjöt
 Engl: two three for
-
-
-
+37) 
+ru: Собака
+Vel: Jündïica
+Engl: Dog
+38) 
+ru: пёс
+Vel: jündo
+Engl: dog
 
 
 
