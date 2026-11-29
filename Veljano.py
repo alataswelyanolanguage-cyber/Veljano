@@ -16,7 +16,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v6.3 Ultimate)</title>
+<title>Нейро-переводчик Veljano AI (v7.0 Ultimate)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -35,7 +35,7 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Переводчик v6.3</h2>
+    <h2 style="margin-top:0; color:#333;">Переводчик v7.0</h2>
     <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
@@ -47,7 +47,7 @@ HTML = r"""
     if(!w.trim()) return;
     const res = document.getElementById('result');
     res.className = 'result show';
-    res.innerHTML = 'Анализ...';
+    res.innerHTML = 'Глубокий анализ...';
     
     try {
       const r = await fetch('/api/translate', {
@@ -70,6 +70,7 @@ HTML = r"""
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
 PHRASE_DICT = {}                        
 STRICT_DICT = {}                        
+LINE_BLOCKS = []                        # Храним блоки построчно для пункта Б-Y
 WORD_ALIGNMENT = defaultdict(Counter)   
 CONTEXT_MEMORY = defaultdict(Counter)   
 GENERATED_NGRAMS = defaultdict(Counter) 
@@ -85,48 +86,39 @@ def tokenize(text):
 def parse_corpus_lines(text):
     blocks = []
     parts = re.split(r"^\s*(\d+)\)\s*$", text, flags=re.MULTILINE)
-    
     for i in range(1, len(parts), 2):
         block_text = parts[i+1]
-        
-        ru_lines = []
-        vel_lines = []
+        ru_lines, vel_lines = [], []
         current_lang = None
         
         for line in block_text.splitlines():
             line = line.strip()
             if not line: continue
-            
             m = re.match(r"^(ru|vel)\s*:\s*(.*)$", line, re.IGNORECASE)
             if m:
                 current_lang = m.group(1).lower()
                 content = m.group(2).strip()
-                if current_lang == "ru":
-                    ru_lines.append(content)
-                elif current_lang == "vel":
-                    vel_lines.append(content)
+                if current_lang == "ru": ru_lines.append(content)
+                elif current_lang == "vel": vel_lines.append(content)
             else:
-                if current_lang == "ru" and ru_lines:
-                    ru_lines[-1] += " " + line
-                elif current_lang == "vel" and vel_lines:
-                    vel_lines[-1] += " " + line
+                if current_lang == "ru" and ru_lines: ru_lines[-1] += " " + line
+                elif current_lang == "vel" and vel_lines: vel_lines[-1] += " " + line
                     
         if ru_lines and vel_lines:
             blocks.append({"ru": ru_lines, "vel": vel_lines})
     return blocks
 
-# ─────────────────────────── УМНОЕ ВЫРАВНИВАНИЕ (ПО ИНДЕКСАМ) ───────────────────────────
-def smart_align_lines(r_words, v_words):
+# ─────────────────────────── ПУНКТ Б.4: УМНОЕ ВЫРАВНИВАНИЕ ───────────────────────────
+def smart_align_by_frequency(r_words, v_words, target_word):
     """
-    Выравнивает слова в строках разной длины, используя позиции (индексы) повторяющихся слов.
+    Пункт Б.4 (Y): Ищет нужное слово в текстах, используя частотный анализ.
     """
     r_counts = Counter(r_words)
     v_counts = Counter(v_words)
     
-    # Ищем повторяющиеся слова в вэльянском тексте
-    for vw, count in v_counts.items():
-        if count > 1:
-            # Ищем кандидата в русском тексте (который встречается 1 раз)
+    # Ищем слово, которое встречается в вэльянском чаще, чем в русском
+    for vw, v_count in v_counts.items():
+        if v_count >= 2:
             for rw, r_count in r_counts.items():
                 if r_count == 1:
                     v_indices = [i for i, w in enumerate(v_words) if w == vw]
@@ -135,13 +127,9 @@ def smart_align_lines(r_words, v_words):
                     if not r_indices: continue
                     r_idx = r_indices[0]
                     
-                    # Если позиции первых вхождений совпадают (например, 3 = 3)
+                    # Если первое вхождение совпадает по номеру
                     if v_indices[0] == r_idx:
-                        # Делаем копию русского списка, чтобы не ломать оригинал
                         aligned_r = list(r_words)
-                        
-                        # Вставляем дубликаты русского слова на места вторых, третьих вхождений
-                        # (с учетом сдвига индексов при вставке)
                         shift = 0
                         for v_idx in v_indices[1:]:
                             insert_pos = v_idx + shift
@@ -149,20 +137,23 @@ def smart_align_lines(r_words, v_words):
                                 aligned_r.insert(insert_pos, rw)
                                 shift += 1
                                 
-                        # Проверяем, совпали ли длины после вставки
                         if len(aligned_r) == len(v_words):
-                            return aligned_r
-                            
-    return r_words # Возвращаем как было, если выровнять не удалось
+                            # Нашли выровненный вариант! Теперь ищем target_word
+                            for i, (a_rw, a_vw) in enumerate(zip(aligned_r, v_words)):
+                                if a_rw == target_word or a_vw == target_word:
+                                    return a_vw if a_rw == target_word else a_rw
+    return None
 
 # ─────────────────────────── ОБУЧЕНИЕ ───────────────────────────
 def train_engine():
     print("[NLP] Запуск предварительного обучения...")
+    global LINE_BLOCKS
     for url in CORPUS_URLS:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
             blocks = parse_corpus_lines(text)
+            LINE_BLOCKS = blocks
             
             for block in blocks:
                 for r_line, v_line in zip(block["ru"], block["vel"]):
@@ -170,36 +161,22 @@ def train_engine():
                     if not c_r: continue
                     
                     PHRASE_DICT[c_r] = v_line
-                    
                     r_words = tokenize(r_line)
                     v_words = tokenize(v_line)
                     
-                    # Если длины не совпадают, пробуем выровнять по индексам
-                    if len(r_words) != len(v_words):
-                        r_words = smart_align_lines(r_words, v_words)
-                    
-                    # Теперь делаем жесткую привязку
-                    if len(r_words) == len(v_words):
-                        for i, (rw, vw) in enumerate(zip(r_words, v_words)):
-                            # Если слово одиночное (строка из 1 слова)
-                            if len(r_words) == 1:
-                                STRICT_DICT[rw] = v_line
-                                
-                            WORD_ALIGNMENT[rw][vw] += 1
-                            
-                            left = r_words[i-1] if i > 0 else ""
-                            right = r_words[i+1] if i < len(r_words)-1 else ""
-                            CONTEXT_MEMORY[f"{rw}|{left}|{right}"][vw] += 1
-                            
-                    # Генерация N-грамм
-                    for n in (2, 3, 4):
+                    # Пункт 5: Если 1 слово = 1 слово
+                    if len(r_words) == 1 and len(v_words) == 1:
+                        STRICT_DICT[r_words[0]] = v_line
+                        
+                    # Генерация N-грамм для Пункта Б
+                    for n in (2, 3, 4, 5, 6):
                         for i in range(len(r_words) - n + 1):
                             r_chunk = " ".join(r_words[i:i+n])
                             if i+n <= len(v_words):
                                 v_chunk = " ".join(v_words[i:i+n])
                                 GENERATED_NGRAMS[r_chunk][v_chunk] += 1
                                 
-            print(f"[NLP] Обучение завершено. Фраз: {len(PHRASE_DICT)}, Слов: {len(WORD_ALIGNMENT)}")
+            print("[NLP] Обучение завершено.")
             return True
         except Exception as e:
             print(f"[NLP] ОШИБКА: {e}")
@@ -207,69 +184,67 @@ def train_engine():
 
 IS_LOADED = train_engine()
 
-# ─────────────────────────── ЛОГИКА ПЕРЕВОДА ───────────────────────────
-_DICT_CACHE = None
+# ─────────────────────────── ПУНКТ В: СЛЕПОЙ ПЕРЕВОД ───────────────────────────
+def blind_translate(words, start_idx=0):
+    """
+    Пункт В: Если слова не найдены в словаре, переводим вслепую по позициям
+    """
+    results = []
+    for w in words:
+        # Пытаемся найти хоть что-то в словарях
+        if w in STRICT_DICT:
+            results.append(STRICT_DICT[w])
+        elif w in CONTEXT_MEMORY:
+            results.append(CONTEXT_MEMORY[w].most_common(1)[0][0])
+        else:
+            results.append(w) # Оставляем как есть
+    return " ".join(results)
 
-def _get_dict():
-    global _DICT_CACHE
-    if _DICT_CACHE is None:
-        try:
-            from dictionary import DICTIONARY
-            _DICT_CACHE = {}
-            for k, v in DICTIONARY.items():
-                _DICT_CACHE[clean_text(k)] = v.get("translation", str(v)) if isinstance(v, dict) else str(v)
-        except Exception:
-            _DICT_CACHE = {}
-    return _DICT_CACHE
-
-def translate_word_smart(word, left_word="", right_word=""):
-    if word in STRICT_DICT: return STRICT_DICT[word]
-    if word in _get_dict(): return _get_dict()[word]
-    
-    ctx_key = f"{word}|{left_word}|{right_word}"
-    if ctx_key in CONTEXT_MEMORY: return CONTEXT_MEMORY[ctx_key].most_common(1)[0][0]
-    if word in WORD_ALIGNMENT: return WORD_ALIGNMENT[word].most_common(1)[0][0]
-    
-    return word
-
-# ─────────────────────────── РАЗБИЕНИЕ И СБОРКА ───────────────────────────
-def split_and_find(words):
+# ─────────────────────────── ПУНКТ Б: РАЗБИЕНИЕ ───────────────────────────
+def split_and_translate(words):
+    """
+    Пункт Б: Разбивает фразу на 2, 3, 4... части.
+    """
     n = len(words)
-    result_parts = []
-    i = 0
+    if n == 0: return ""
     
-    # ПУНКТ 1: Если фраза из одного слова, не разбиваем!
-    if n == 1:
-        return translate_word_smart(words[0])
-    
-    while i < n:
-        matched = False
+    # Пункт Б.1: Ищем самый длинный кусок
+    for length in range(min(6, n), 0, -1):
+        chunk = " ".join(words[:length])
+        if chunk in PHRASE_DICT:
+            return PHRASE_DICT[chunk] + " " + split_and_translate(words[length:])
+            
+    # Пункт Б.2.1: Ищем N-граммы
+    for length in range(min(6, n), 0, -1):
+        chunk = " ".join(words[:length])
+        if chunk in GENERATED_NGRAMS:
+            best_v = GENERATED_NGRAMS[chunk].most_common(1)[0][0]
+            return best_v + " " + split_and_translate(words[length:])
+            
+    # Пункт Б.2.3: Если ничего не нашли, переводим слово (или идем в Пункт Y)
+    first_word = words[0]
+    if first_word in STRICT_DICT:
+        return STRICT_DICT[first_word] + " " + split_and_translate(words[1:])
         
-        whole_phrase = " ".join(words[i:])
-        if whole_phrase in PHRASE_DICT:
-            result_parts.append(PHRASE_DICT[whole_phrase])
-            break
-            
-        # ПУНКТ 3: Ищем куски, только если слов больше одного
-        for length in range(min(4, n - i), 0, -1):
-            chunk = " ".join(words[i:i+length])
-            
-            if chunk in GENERATED_NGRAMS:
-                best_v = GENERATED_NGRAMS[chunk].most_common(1)[0][0]
-                result_parts.append(best_v)
-                i += length
-                matched = True
-                break
-                
-        if matched:
-            continue
-            
-        left_w = words[i-1] if i > 0 else ""
-        right_w = words[i+1] if i < n-1 else ""
-        result_parts.append(translate_word_smart(words[i], left_w, right_w))
-        i += 1
-        
-    return " ".join(result_parts)
+    # Пункт Б.4 (Y): Ищем в текстах
+    if first_word not in STRICT_DICT and first_word not in PHRASE_DICT:
+        for block in LINE_BLOCKS:
+            for r_line, v_line in zip(block["ru"], block["vel"]):
+                if first_word in r_line.lower():
+                    r_w = tokenize(r_line)
+                    v_w = tokenize(v_line)
+                    
+                    if len(r_w) == len(v_w):
+                        idx = r_w.index(first_word)
+                        return v_w[idx] + " " + split_and_translate(words[1:])
+                    else:
+                        # Пункт Б.4.10: Умное выравнивание
+                        aligned_res = smart_align_by_frequency(r_w, v_w, first_word)
+                        if aligned_res:
+                            return aligned_res + " " + split_and_translate(words[1:])
+
+    # Пункт Б.2.4: Если совсем ничего — переводим вслепую
+    return blind_translate(words)
 
 def translate_logic(query):
     raw = query.strip()
@@ -278,25 +253,55 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
-    # 1. 100% точное совпадение
+    # ── ПУНКТ А: 100% СОВПАДЕНИЕ ──
     if q_clean in PHRASE_DICT:
-        return {"translation": PHRASE_DICT[q_clean], "source": "100% Точная фраза"}
-
+        return {"translation": PHRASE_DICT[q_clean], "source": "А: 100% Точная фраза"}
+    if q_clean in STRICT_DICT:
+        return {"translation": STRICT_DICT[q_clean], "source": "А: Строгий словарь"}
+        
     words = tokenize(raw)
-    final_translation = split_and_find(words)
-    
+
+    # ── ПУНКТ А.2: СЛОВАРЬ PYTHON ──
     if len(words) == 1:
-         return {
-            "translation": final_translation,
-            "source": "Перевод слова (Позиции/Словарь)",
-            "warning": "Слово не найдено в базе напрямую." if final_translation == words[0] else None
+        try:
+            from dictionary import DICTIONARY
+            d = {clean_text(k): v.get("translation", str(v)) if isinstance(v, dict) else str(v) for k, v in DICTIONARY.items()}
+            if q_clean in d:
+                return {"translation": d[q_clean], "source": "А: Словарь Python"}
+        except: pass
+
+    # ── ПУНКТ Б: ФРАЗА БОЛЬШЕ 2 СЛОВ ──
+    if len(words) > 1:
+        res = split_and_translate(words)
+        return {
+            "translation": res,
+            "source": "Б: Разбиение и сборка"
         }
-    
-    return {
-        "translation": final_translation,
-        "source": "Сборка по частям (N-граммы)",
-        "warning": "Фраза собрана по кускам."
-    }
+
+    # ── ПУНКТ Б.4 (Y) ДЛЯ 1 СЛОВА ──
+    if len(words) == 1:
+        w = words[0]
+        # Ищем в текстах по частотности
+        for block in LINE_BLOCKS:
+            for r_line, v_line in zip(block["ru"], block["vel"]):
+                if w in r_line.lower():
+                    r_w = tokenize(r_line)
+                    v_w = tokenize(v_line)
+                    
+                    if len(r_w) == len(v_w):
+                        idx = r_w.index(w)
+                        return {"translation": v_w[idx], "source": "Б.4: Позиция в строке"}
+                    else:
+                        aligned_res = smart_align_by_frequency(r_w, v_w, w)
+                        if aligned_res:
+                            return {"translation": aligned_res, "source": "Б.4: Частотное выравнивание"}
+
+    # ── ПУНКТ В: ВСЛЕПУЮ ──
+    final_res = blind_translate(words)
+    if final_res != raw:
+        return {"translation": final_res, "source": "В: Слепой перевод"}
+        
+    return {"translation": raw, "source": "Не найдено", "warning": "Перевод не найден"}
 
 @app.route("/")
 def index():
