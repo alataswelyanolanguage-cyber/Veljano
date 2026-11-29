@@ -331,7 +331,10 @@ Engl: Dog
 ru: пёс
 Vel: jündo
 Engl: dog
-
+39) 
+ru: здравствуй
+Vel: bon tunô
+Engl: hello
 
 
 
