@@ -3,7 +3,6 @@ from collections import Counter, defaultdict
 import urllib.request
 import re
 import os
-import itertools
 
 app = Flask(__name__)
 
@@ -17,7 +16,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v8.0 Ultimate)</title>
+<title>Нейро-переводчик Veljano AI (v8.3 Ultimate)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -36,7 +35,7 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Переводчик v8.0</h2>
+    <h2 style="margin-top:0; color:#333;">Переводчик v8.3</h2>
     <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
@@ -72,8 +71,6 @@ HTML = r"""
 PHRASE_DICT = {}                        
 STRICT_DICT = {}                        
 LINE_BLOCKS = []                        
-WORD_ALIGNMENT = defaultdict(Counter)   
-CONTEXT_MEMORY = defaultdict(Counter)   
 GENERATED_NGRAMS = defaultdict(Counter) 
 
 def clean_text(text):
@@ -146,7 +143,7 @@ def train_engine():
 
 IS_LOADED = train_engine()
 
-# ─────────────────────────── ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ───────────────────────────
+# ─────────────────────────── СЛОВАРИ ───────────────────────────
 def get_python_dict():
     try:
         from dictionary import DICTIONARY
@@ -154,15 +151,6 @@ def get_python_dict():
     except: return {}
 
 PY_DICT = get_python_dict()
-
-def get_all_parts(words):
-    """Возвращает все возможные разбиения списка слов на части (от 2 до n)"""
-    n = len(words)
-    for i in range(1, n):
-        yield [" ".join(words[:i]), " ".join(words[i:])]
-    for i in range(1, n-1):
-        for j in range(i+1, n):
-            yield [" ".join(words[:i]), " ".join(words[i:j]), " ".join(words[j:])]
 
 # ─────────────────────────── ПУНКТ А ───────────────────────────
 def step_a(query):
@@ -177,12 +165,10 @@ def step_b(query):
     words = query.split()
     if len(words) < 2: return None, None
     
-    # Ищем вариант, где все куски переведутся
     for length in range(2, len(words) + 1):
         for i in range(len(words) - length + 1):
             chunk = " ".join(words[i:i+length])
             if chunk in PHRASE_DICT:
-                # Нашли кусок
                 left = " ".join(words[:i])
                 right = " ".join(words[i+length:])
                 
@@ -195,7 +181,6 @@ def step_b(query):
 
 # ─────────────────────────── ПУНКТ В ───────────────────────────
 def step_v(target_word):
-    """Ищем строки, где есть это слово, и длины совпадают"""
     results = []
     for block in LINE_BLOCKS:
         for r_line, v_line in zip(block["ru"], block["vel"]):
@@ -210,14 +195,12 @@ def step_v(target_word):
 
 # ─────────────────────────── ПУНКТ Г ───────────────────────────
 def step_g(target_word):
-    """Метод исключения (вычитания известных слов)"""
     for block in LINE_BLOCKS:
         for r_line, v_line in zip(block["ru"], block["vel"]):
             r_words = tokenize(r_line)
             v_words = tokenize(v_line)
             
             if target_word in r_words:
-                # Переводим то, что можем
                 known_r, known_v = [], []
                 for rw in r_words:
                     res, _ = step_a(rw)
@@ -225,11 +208,9 @@ def step_g(target_word):
                         known_r.append(rw)
                         known_v.append(res)
                         
-                # Убираем известные
                 rem_r = [w for w in r_words if w not in known_r]
                 rem_v = [w for w in v_words if w not in known_v]
                 
-                # Если осталось 1 слово, и это наше искомое
                 if len(rem_r) == 1 and rem_r[0] == target_word:
                     if len(rem_v) >= 1:
                         return rem_v[0], "Г: Метод исключения"
@@ -263,7 +244,6 @@ def smart_align_by_frequency(r_words, v_words, target_word):
     return None
 
 def step_d(target_word):
-    """Частотное выравнивание"""
     for block in LINE_BLOCKS:
         for r_line, v_line in zip(block["ru"], block["vel"]):
             r_words = tokenize(r_line)
@@ -274,10 +254,61 @@ def step_d(target_word):
                     return res, "Д: Частотное выравнивание"
     return None, None
 
-# ─────────────────────────── ПУНКТ Е ───────────────────────────
-def step_e(query):
-    words = query.split()
-    return " ".join([PY_DICT.get(w, STRICT_DICT.get(w, w)) for w in words]), "Е: Слепой перевод"
+# ─────────────────────────── ПУНКТ Е (ПОЛНЫЙ ПЕРЕБОР) ───────────────────────────
+def generate_all_partitions(elements):
+    """Генерирует все возможные разбиения списка на куски (Bell number)"""
+    if len(elements) == 1:
+        yield [elements]
+        return
+    first = elements[0]
+    for smaller in generate_all_partitions(elements[1:]):
+        yield [[first]] + smaller
+        for i, subset in enumerate(smaller):
+            yield smaller[:i] + [[first] + subset] + smaller[i+1:]
+
+def step_e(target_word):
+    for block in LINE_BLOCKS:
+        for r_line, v_line in zip(block["ru"], block["vel"]):
+            r_words = tokenize(r_line)
+            v_words = tokenize(v_line)
+            
+            if target_word in r_words:
+                # 1. Пытаемся найти "знакомую фразу" (здравствуй = bon tunô)
+                # Ищем самую длинную известную вэльянскую фразу, которая есть в этой строке
+                best_v_phrase = None
+                best_v_len = 0
+                best_v_idx = -1
+                
+                # Перебираем все N-граммы от 1 до 4
+                for n in range(1, 5):
+                    for i in range(len(v_words) - n + 1):
+                        v_chunk = " ".join(v_words[i:i+n])
+                        # Если этот кусок есть в базе как перевод какой-то русской фразы
+                        # (Ищем по обратному словарю)
+                        for r_phrase, v_phrase in PHRASE_DICT.items():
+                            if v_phrase.strip() == v_chunk and len(r_phrase.split()) == 1:
+                                # Нашли! (например, r_phrase="здравствуй", v_phrase="bon tunô")
+                                if n > best_v_len:
+                                    best_v_len = n
+                                    best_v_phrase = v_chunk
+                                    best_v_idx = i
+                
+                # Если мы нашли такую фразу, мы можем "схлопнуть" её в 1 токен
+                if best_v_phrase:
+                    collapsed_v = v_words[:best_v_idx] + ["[V_PHRASE]"] + v_words[best_v_idx+best_v_len:]
+                    # Теперь позиции сдвинулись, и «алиа» (индекс 1) совпадет с правильным вэльянским словом
+                    idx = r_words.index(target_word)
+                    if idx < len(collapsed_v):
+                        res = collapsed_v[idx]
+                        if res != "[V_PHRASE]":
+                            return res, "Е1: Перебор и склейка фраз"
+                            
+                # 2. Если не вышло, слепое выравнивание по позициям (Пункт Е.3)
+                idx = r_words.index(target_word)
+                if idx < len(v_words):
+                    return v_words[idx], "Е3: Слепое позиционное"
+                    
+    return None, None
 
 # ─────────────────────────── ГЛАВНЫЙ ДВИЖОК ───────────────────────────
 def translate_logic(query):
@@ -287,58 +318,58 @@ def translate_logic(query):
     q_clean = clean_text(raw)
     if not q_clean: return {"translation": raw, "source": "Нет букв"}
 
-    # ── 1. Проверка на точную фразу (А) ──
+    # 1. Пункт А
     res, src = step_a(raw)
     if res: return {"translation": res, "source": src}
 
-    # ── 2. Если фраза длинная, идем в Б ──
+    # 2. Пункт Б
     words = q_clean.split()
     if len(words) > 1:
         res, src = step_b(q_clean)
         if res: return {"translation": res, "source": src}
         
-    # ── 3. Если не вышло, работаем со словами по отдельности ──
+    # 3. Поэтапный анализ
     final_words = []
     sources_used = set()
     
     for w in words:
-        # Проверяем словари (А)
         res, src = step_a(w)
         if res: 
             final_words.append(res)
             sources_used.add(src)
             continue
             
-        # Проверяем Пункт В
         res, src = step_v(w)
         if res:
             final_words.append(res)
             sources_used.add(src)
             continue
             
-        # Проверяем Пункт Г
         res, src = step_g(w)
         if res:
             final_words.append(res)
             sources_used.add(src)
             continue
             
-        # Проверяем Пункт Д
         res, src = step_d(w)
         if res:
             final_words.append(res)
             sources_used.add(src)
             continue
             
-        # Если совсем ничего не помогло (Е)
         res, src = step_e(w)
-        final_words.append(res)
-        sources_used.add(src)
+        if res:
+            final_words.append(res)
+            sources_used.add(src)
+        else:
+            final_words.append(w)
+            sources_used.add("Не найдено")
 
-    # Если использовался только слепой перевод, даем предупреждение
     warning = None
-    if sources_used == {"Е: Слепой перевод"}:
-        warning = "Перевод может быть неточным (использован слепой метод)."
+    if "Е3: Слепое позиционное" in sources_used:
+        warning = "Слово переведено вслепую по позиции. Возможна ошибка."
+    elif sources_used == {"Не найдено"}:
+        warning = "Перевод не найден."
 
     return {
         "translation": " ".join(final_words),
