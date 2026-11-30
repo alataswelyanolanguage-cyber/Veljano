@@ -351,7 +351,10 @@ Engl: I’m in the bathroom
 ru: Я обучаюсь и иду к бабушке 
 Vel: Ï ŝuizwï baj gwï bajm avïä
 Engl: I’m studying and then I’m going to my grandmother’s.
-
+44)
+ru: каратэ
+Vel: karajte
+Engl: karaty 
 
 
 
