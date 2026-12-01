@@ -380,6 +380,9 @@ ru: Я говорю, а ты говоришь
 Vel: Ï plyklwï, aj tü plyklwu
 Engl: I’m talking, and you’re talking
 
-
+51)
+ru: Я пью. Ты пьёш. Пить. Дверь. Новый
+Vel: Ï blümwï. Tü blümwi. Blümwo. Düir. Najwa
+Engl: I’m drinking. You’re drinking. Drink. Door. New
 
 
