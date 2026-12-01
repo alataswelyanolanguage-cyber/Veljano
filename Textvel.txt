@@ -355,6 +355,30 @@ Engl: I’m studying and then I’m going to my grandmother’s.
 ru: каратэ
 Vel: karajte
 Engl: karaty 
+45) 
+ru: Страх
+Vel: Ŝajo
+Engl: Fear
+46) 
+ru: это будет так
+Vel: Èjz mïlwe län
+Engl: It will be like thus
+47)
+ru: Я так сказал
+Vel: Ï län zagwens
+Engl: That’s what I said.
+48) 
+ru: Ты знаешь меня
+Vel: Tü wajzzwu ïnwï
+Engl: You know me
+49)
+ru: Ты знаешь, что я делаю это, но ты можешь сказать, как это сделано
+Vel: Tü wajzzwu, èjs ï wï ejzwo, abön se ajnkjanwu zagwïl, èjt èjzwo wenzë
+Engl: You know I’m doing this, but you can tell me how it’s done.
+50) 
+ru: Я говорю, а ты говоришь 
+Vel: Ï plyklwï, aj tü plyklwu
+Engl: I’m talking, and you’re talking
 
 
 
