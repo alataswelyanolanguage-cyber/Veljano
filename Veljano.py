@@ -16,7 +16,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v8.5 Ultimate)</title>
+<title>Нейро-переводчик Veljano AI (v8.6 RU/EN)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
@@ -35,8 +35,8 @@ HTML = r"""
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Переводчик v8.5</h2>
-    <input type="text" id="word" placeholder="Введите текст..." onkeypress="if(event.key==='Enter') doTranslate()">
+    <h2 style="margin-top:0; color:#333;">Переводчик v8.6 (RU/EN → Veljano)</h2>
+    <input type="text" id="word" placeholder="Введите текст (рус / англ)..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
   </div>
@@ -68,10 +68,13 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-PHRASE_DICT = {}                        
-STRICT_DICT = {}                        
-LINE_BLOCKS = []                        
-GENERATED_NGRAMS = defaultdict(Counter) 
+PHRASE_DICT = {}                          # RU -> VEL (фраза)
+STRICT_DICT = {}                          # RU -> VEL (1:1)
+EN_PHRASE_DICT = {}                       # EN -> VEL (фраза)
+EN_STRICT_DICT = {}                       # EN -> VEL (1:1)
+LINE_BLOCKS = []                          # [{ru:[], en:[], vel:[]}]
+GENERATED_NGRAMS = defaultdict(Counter)   # RU n-граммы -> VEL
+EN_NGRAMS = defaultdict(Counter)          # EN n-граммы -> VEL
 
 def clean_text(text):
     text = text.lower().replace('ё', 'е')
@@ -80,9 +83,26 @@ def clean_text(text):
 def tokenize(text):
     return re.findall(r"[\w'’]+", text.lower())
 
+def strip_lang_label(text):
+    """Убирает ярлыки языков из результата: 'Vel:', 'Engl:', 'En:', 'Ru:', 'Рус:'."""
+    if not text:
+        return text
+    text = re.sub(
+        r"^\s*(Veljano|Velj|Vel|Engl|Eng|English|En|Ru|Rus|Рус)\s*:\s*",
+        "", text, flags=re.IGNORECASE
+    )
+    if re.search(r"\s+(?:Engl|Eng|English)\s*:", text, re.IGNORECASE):
+        text = re.split(r"\s+(?:Engl|Eng|English)\s*:", text, flags=re.IGNORECASE)[0]
+    return text.strip()
+
+def clean_translation(text):
+    return strip_lang_label(text) if text else text
+
 def levenshtein_distance(s1, s2):
-    if len(s1) < len(s2): return levenshtein_distance(s2, s1)
-    if len(s2) == 0: return len(s1)
+    if len(s1) < len(s2):
+        return levenshtein_distance(s2, s1)
+    if len(s2) == 0:
+        return len(s1)
     previous_row = range(len(s2) + 1)
     for i, c1 in enumerate(s1):
         current_row = [i + 1]
@@ -98,25 +118,45 @@ def parse_corpus_lines(text):
     blocks = []
     parts = re.split(r"^\s*(\d+)\)\s*$", text, flags=re.MULTILINE)
     for i in range(1, len(parts), 2):
-        block_text = parts[i+1]
-        ru_lines, vel_lines = [], []
+        block_text = parts[i + 1]
+        ru_lines, en_lines, vel_lines = [], [], []
         current_lang = None
-        
+
         for line in block_text.splitlines():
             line = line.strip()
-            if not line: continue
-            m = re.match(r"^(ru|vel)\s*:\s*(.*)$", line, re.IGNORECASE)
+            if not line:
+                continue
+            m = re.match(
+                r"^(ru|rus|vel|velj|veljano|engl|eng|en|english)\s*:\s*(.*)$",
+                line, re.IGNORECASE
+            )
             if m:
-                current_lang = m.group(1).lower()
+                label = m.group(1).lower()
                 content = m.group(2).strip()
-                if current_lang == "ru": ru_lines.append(content)
-                elif current_lang == "vel": vel_lines.append(content)
+                if label in ("ru", "rus"):
+                    current_lang = "ru"
+                    ru_lines.append(content)
+                elif label in ("vel", "velj", "veljano"):
+                    current_lang = "vel"
+                    vel_lines.append(content)
+                else:  # engl / eng / en / english
+                    current_lang = "en"
+                    en_lines.append(content)
             else:
-                if current_lang == "ru" and ru_lines: ru_lines[-1] += " " + line
-                elif current_lang == "vel" and vel_lines: vel_lines[-1] += " " + line
-                    
-        if ru_lines and vel_lines:
-            blocks.append({"ru": ru_lines, "vel": vel_lines})
+                if current_lang == "ru" and ru_lines:
+                    ru_lines[-1] += " " + line
+                elif current_lang == "vel" and vel_lines:
+                    vel_lines[-1] += " " + line
+                elif current_lang == "en" and en_lines:
+                    en_lines[-1] += " " + line
+
+        # Чистим возможные ярлыки внутри значений
+        ru_lines = [strip_lang_label(x) for x in ru_lines if x.strip()]
+        en_lines = [strip_lang_label(x) for x in en_lines if x.strip()]
+        vel_lines = [strip_lang_label(x) for x in vel_lines if x.strip()]
+
+        if vel_lines and (ru_lines or en_lines):
+            blocks.append({"ru": ru_lines, "en": en_lines, "vel": vel_lines})
     return blocks
 
 def train_engine():
@@ -127,25 +167,43 @@ def train_engine():
             text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
             blocks = parse_corpus_lines(text)
             LINE_BLOCKS = blocks
-            
+
             for block in blocks:
-                for r_line, v_line in zip(block["ru"], block["vel"]):
+                vel = block["vel"]
+
+                # RU → VEL
+                for r_line, v_line in zip(block["ru"], vel):
                     c_r = clean_text(r_line)
-                    if not c_r: continue
-                    
+                    if not c_r:
+                        continue
                     PHRASE_DICT[c_r] = v_line
                     r_words = tokenize(r_line)
                     v_words = tokenize(v_line)
-                    
                     if len(r_words) == 1 and len(v_words) == 1:
                         STRICT_DICT[r_words[0]] = v_line
-                        
                     for n in (2, 3, 4, 5, 6):
                         for i in range(len(r_words) - n + 1):
-                            r_chunk = " ".join(r_words[i:i+n])
-                            if i+n <= len(v_words):
-                                v_chunk = " ".join(v_words[i:i+n])
+                            r_chunk = " ".join(r_words[i:i + n])
+                            if i + n <= len(v_words):
+                                v_chunk = " ".join(v_words[i:i + n])
                                 GENERATED_NGRAMS[r_chunk][v_chunk] += 1
+
+                # EN → VEL
+                for e_line, v_line in zip(block["en"], vel):
+                    c_e = clean_text(e_line)
+                    if not c_e:
+                        continue
+                    EN_PHRASE_DICT[c_e] = v_line
+                    e_words = tokenize(e_line)
+                    v_words = tokenize(v_line)
+                    if len(e_words) == 1 and len(v_words) == 1:
+                        EN_STRICT_DICT[e_words[0]] = v_line
+                    for n in (2, 3, 4, 5, 6):
+                        for i in range(len(e_words) - n + 1):
+                            e_chunk = " ".join(e_words[i:i + n])
+                            if i + n <= len(v_words):
+                                v_chunk = " ".join(v_words[i:i + n])
+                                EN_NGRAMS[e_chunk][v_chunk] += 1
             return True
         except Exception as e:
             print(f"[NLP] ОШИБКА: {e}")
@@ -156,168 +214,223 @@ IS_LOADED = train_engine()
 def get_python_dict():
     try:
         from dictionary import DICTIONARY
-        return {clean_text(k): v.get("translation", str(v)) if isinstance(v, dict) else str(v) for k, v in DICTIONARY.items()}
-    except: return {}
+        return {
+            clean_text(k): v.get("translation", str(v)) if isinstance(v, dict) else str(v)
+            for k, v in DICTIONARY.items()
+        }
+    except Exception:
+        return {}
 
 PY_DICT = get_python_dict()
 
-def step_a(query):
+def detect_lang(text):
+    if re.search(r"[а-яА-ЯёЁ]", text):
+        return "ru"
+    if re.search(r"[a-zA-Z]", text):
+        return "en"
+    return "ru"
+
+# ─────────────────────────── ШАГИ ───────────────────────────
+def step_a(query, lang="ru"):
     q_clean = clean_text(query)
-    if q_clean in PHRASE_DICT: return PHRASE_DICT[q_clean], "А: Точная фраза"
-    if q_clean in STRICT_DICT: return STRICT_DICT[q_clean], "А: Строгий словарь"
-    if q_clean in PY_DICT: return PY_DICT[q_clean], "А: Словарь Python"
+    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
+    sd = STRICT_DICT if lang == "ru" else EN_STRICT_DICT
+    if q_clean in pd:
+        return pd[q_clean], "А: Точная фраза"
+    if q_clean in sd:
+        return sd[q_clean], "А: Строгий словарь"
+    if q_clean in PY_DICT:
+        return PY_DICT[q_clean], "А: Словарь Python"
     return None, None
 
-def step_b(query):
+def step_b(query, lang="ru"):
     words = query.split()
-    if len(words) < 2: return None, None
+    if len(words) < 2:
+        return None, None
+    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
     for length in range(2, len(words) + 1):
         for i in range(len(words) - length + 1):
-            chunk = " ".join(words[i:i+length])
-            if chunk in PHRASE_DICT:
+            chunk = " ".join(words[i:i + length])
+            if chunk in pd:
                 left = " ".join(words[:i])
-                right = " ".join(words[i+length:])
-                res_left = step_b(left)[0] if left else ""
-                res_right = step_b(right)[0] if right else ""
+                right = " ".join(words[i + length:])
+                res_left = step_b(left, lang)[0] if left else ""
+                res_right = step_b(right, lang)[0] if right else ""
                 if (left and res_left) or (right and res_right) or (not left and not right):
-                    return f"{res_left} {PHRASE_DICT[chunk]} {res_right}".strip(), "Б: Разбиение"
+                    return f"{res_left} {pd[chunk]} {res_right}".strip(), "Б: Разбиение"
     return None, None
 
-def step_v(target_word):
+def step_v(target_word, lang="ru"):
     results = []
     for block in LINE_BLOCKS:
-        for r_line, v_line in zip(block["ru"], block["vel"]):
-            r_words = tokenize(r_line)
+        src_lines = block["ru"] if lang == "ru" else block["en"]
+        for s_line, v_line in zip(src_lines, block["vel"]):
+            s_words = tokenize(s_line)
             v_words = tokenize(v_line)
-            if target_word in r_words and len(r_words) == len(v_words):
-                idx = r_words.index(target_word)
+            if target_word in s_words and len(s_words) == len(v_words):
+                idx = s_words.index(target_word)
                 results.append(v_words[idx])
     if results:
         return Counter(results).most_common(1)[0][0], "В: Позиционный поиск"
     return None, None
 
-def step_g(target_word):
+def step_g(target_word, lang="ru"):
     for block in LINE_BLOCKS:
-        for r_line, v_line in zip(block["ru"], block["vel"]):
-            r_words = tokenize(r_line)
+        src_lines = block["ru"] if lang == "ru" else block["en"]
+        for s_line, v_line in zip(src_lines, block["vel"]):
+            s_words = tokenize(s_line)
             v_words = tokenize(v_line)
-            if target_word in r_words:
-                known_r, known_v = [], []
-                for rw in r_words:
-                    res, _ = step_a(rw)
-                    if res: 
-                        known_r.append(rw)
+            if target_word in s_words:
+                known_s, known_v = [], []
+                for sw in s_words:
+                    res, _ = step_a(sw, lang)
+                    if res:
+                        known_s.append(sw)
                         known_v.append(res)
-                rem_r = [w for w in r_words if w not in known_r]
+                rem_s = [w for w in s_words if w not in known_s]
                 rem_v = [w for w in v_words if w not in known_v]
-                if len(rem_r) == 1 and rem_r[0] == target_word:
-                    if len(rem_v) >= 1:
-                        return rem_v[0], "Г: Метод исключения"
+                if len(rem_s) == 1 and rem_s[0] == target_word and len(rem_v) >= 1:
+                    return rem_v[0], "Г: Метод исключения"
     return None, None
 
-def smart_align_by_frequency(r_words, v_words, target_word):
-    r_counts = Counter(r_words)
+def smart_align_by_frequency(s_words, v_words, target_word):
+    s_counts = Counter(s_words)
     v_counts = Counter(v_words)
     for vw, v_count in v_counts.items():
         if v_count >= 2:
-            for rw, r_count in r_counts.items():
-                if r_count == 1:
+            for sw, s_count in s_counts.items():
+                if s_count == 1:
                     v_indices = [i for i, w in enumerate(v_words) if w == vw]
-                    r_indices = [i for i, w in enumerate(r_words) if w == rw]
-                    if not r_indices: continue
-                    if v_indices[0] == r_indices[0]:
-                        aligned_r = list(r_words)
+                    s_indices = [i for i, w in enumerate(s_words) if w == sw]
+                    if not s_indices:
+                        continue
+                    if v_indices[0] == s_indices[0]:
+                        aligned_s = list(s_words)
                         shift = 0
                         for v_idx in v_indices[1:]:
                             insert_pos = v_idx + shift
-                            if insert_pos <= len(aligned_r):
-                                aligned_r.insert(insert_pos, rw)
+                            if insert_pos <= len(aligned_s):
+                                aligned_s.insert(insert_pos, sw)
                                 shift += 1
-                        if len(aligned_r) == len(v_words):
-                            for i, (a_rw, a_vw) in enumerate(zip(aligned_r, v_words)):
-                                if a_rw == target_word or a_vw == target_word:
-                                    return a_vw if a_rw == target_word else a_rw
+                        if len(aligned_s) == len(v_words):
+                            for i, (a_sw, a_vw) in enumerate(zip(aligned_s, v_words)):
+                                if a_sw == target_word or a_vw == target_word:
+                                    return a_vw if a_sw == target_word else a_sw
     return None
 
-def step_d(target_word):
+def step_d(target_word, lang="ru"):
     for block in LINE_BLOCKS:
-        for r_line, v_line in zip(block["ru"], block["vel"]):
-            r_words = tokenize(r_line)
+        src_lines = block["ru"] if lang == "ru" else block["en"]
+        for s_line, v_line in zip(src_lines, block["vel"]):
+            s_words = tokenize(s_line)
             v_words = tokenize(v_line)
-            if target_word in r_words and len(r_words) != len(v_words):
-                res = smart_align_by_frequency(r_words, v_words, target_word)
+            if target_word in s_words and len(s_words) != len(v_words):
+                res = smart_align_by_frequency(s_words, v_words, target_word)
                 if res:
                     return res, "Д: Частотное выравнивание"
     return None, None
 
-def step_e(target_word):
+def step_ngram(target_word, lang="ru"):
+    """Ж: подбор по n-граммам (ранее не использовались)."""
+    ng = GENERATED_NGRAMS if lang == "ru" else EN_NGRAMS
+    candidates = Counter()
+    for ngram, trans_counts in ng.items():
+        words = ngram.split()
+        if target_word in words:
+            pos = words.index(target_word)
+            for v, cnt in trans_counts.items():
+                v_words = v.split()
+                if pos < len(v_words):
+                    candidates[v_words[pos]] += cnt
+    if candidates:
+        return candidates.most_common(1)[0][0], "Ж: N-граммы"
+    return None, None
+
+def step_stem(target_word, lang="ru"):
+    """З: корневой/префиксный поиск (для падежных и словообразовательных форм)."""
+    if len(target_word) < 4:
+        return None, None
+    sd = STRICT_DICT if lang == "ru" else EN_STRICT_DICT
+    best = None
+    best_dist = 2
+    for key, val in sd.items():
+        if abs(len(key) - len(target_word)) > 2:
+            continue
+        d = levenshtein_distance(target_word, key)
+        if d < best_dist:
+            best_dist = d
+            best = val
+    if best:
+        return best, "З: Корневой поиск"
+    return None, None
+
+def step_e(target_word, lang="ru"):
     best_match = None
     min_dist = 3
-    
     for block in LINE_BLOCKS:
-        for r_line, v_line in zip(block["ru"], block["vel"]):
-            r_words = tokenize(r_line)
+        src_lines = block["ru"] if lang == "ru" else block["en"]
+        for s_line, v_line in zip(src_lines, block["vel"]):
+            s_words = tokenize(s_line)
             v_words = tokenize(v_line)
-            
-            if target_word in r_words:
+            if target_word in s_words:
                 for vw in v_words:
-                    # Сравниваем искомое слово со всеми вэльянскими словами в строке
                     if len(target_word) > 3 and len(vw) > 3:
                         dist = levenshtein_distance(target_word, vw)
                         if dist < min_dist:
                             min_dist = dist
                             best_match = vw
-                            
     if best_match:
         return best_match, "Е: Поиск по похожести (Левенштейн)"
     return None, None
 
+STEPS = [step_a, step_v, step_g, step_d, step_ngram, step_stem, step_e]
+
+def _translate_one_word(word, primary_lang):
+    other_lang = "en" if primary_lang == "ru" else "ru"
+    for try_lang in (primary_lang, other_lang):
+        for step in STEPS:
+            try:
+                res, src = step(word, try_lang)
+            except Exception:
+                res, src = None, None
+            if res:
+                return clean_translation(res), src
+    return None, None
+
 def translate_logic(query):
     raw = query.strip()
-    if not raw: return {"translation": "", "source": ""}
-    
+    if not raw:
+        return {"translation": "", "source": ""}
+
     q_clean = clean_text(raw)
-    if not q_clean: return {"translation": raw, "source": "Нет букв"}
+    if not q_clean:
+        return {"translation": raw, "source": "Нет букв"}
 
-    res, src = step_a(raw)
-    if res: return {"translation": res, "source": src}
+    lang = detect_lang(raw)
+    other_lang = "en" if lang == "ru" else "ru"
 
+    # A: целая фраза
+    for try_lang in (lang, other_lang):
+        res, src = step_a(raw, try_lang)
+        if res:
+            return {"translation": clean_translation(res), "source": src}
+
+    # Б: разложение по фразам
     words = q_clean.split()
     if len(words) > 1:
-        res, src = step_b(q_clean)
-        if res: return {"translation": res, "source": src}
-        
+        for try_lang in (lang, other_lang):
+            res, src = step_b(q_clean, try_lang)
+            if res:
+                return {"translation": clean_translation(res), "source": src}
+
+    # Пословно
     final_words = []
     sources_used = set()
-    
+
     for w in words:
-        res, src = step_a(w)
-        if res: 
-            final_words.append(res)
-            sources_used.add(src)
-            continue
-            
-        res, src = step_v(w)
-        if res:
-            final_words.append(res)
-            sources_used.add(src)
-            continue
-            
-        res, src = step_g(w)
-        if res:
-            final_words.append(res)
-            sources_used.add(src)
-            continue
-            
-        res, src = step_d(w)
-        if res:
-            final_words.append(res)
-            sources_used.add(src)
-            continue
-            
-        res, src = step_e(w)
-        if res:
-            final_words.append(res)
+        translated, src = _translate_one_word(w, lang)
+        if translated:
+            final_words.append(translated)
             sources_used.add(src)
         else:
             final_words.append(w)
@@ -330,9 +443,9 @@ def translate_logic(query):
         warning = "Перевод не найден."
 
     return {
-        "translation": " ".join(final_words),
+        "translation": clean_translation(" ".join(final_words)),
         "source": " + ".join(sources_used),
-        "warning": warning
+        "warning": warning,
     }
 
 @app.route("/")
@@ -342,7 +455,11 @@ def index():
 @app.route("/api/translate", methods=["POST"])
 def translate():
     if not IS_LOADED:
-        return jsonify({"translation": "Ошибка", "source": "Сервер", "warning": "База не загрузилась."})
+        return jsonify({
+            "translation": "Ошибка",
+            "source": "Сервер",
+            "warning": "База не загрузилась.",
+        })
     data = request.get_json(silent=True) or {}
     return jsonify(translate_logic(data.get("word", "")))
 
