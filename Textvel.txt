@@ -413,3 +413,11 @@ Engl: I’m looking at you
 ru: на 
 Vel: ön
 Engl: on 
+58) 
+ru: по имени
+Vel: aljaï de 
+Engl: By name
+59) 
+ru: белый снег
+Vel: wajswa ŝnïi
+Engl: White snow
