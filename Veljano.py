@@ -10,7 +10,7 @@ CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
 
-# НОВОЕ: файл грамматики
+# Файл грамматики
 GRAMMAR_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Velgrammar",
 ]
@@ -21,50 +21,62 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v9.1 RU/EN)</title>
+<title>Нейро-переводчик Veljano AI (v9.2 RU/EN)</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; transition: background .3s; }
+  body.theme-orange { background: linear-gradient(135deg, #f6a723, #e8821e); }
+  body.theme-purple { background: linear-gradient(135deg, #667eea, #764ba2); }
   .wrap { width: 100%; max-width: 600px; }
   .card { background: #fff; padding: 28px; border-radius: 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
   h2 { margin: 0; color: #333; font-size: 20px; }
-  .profile-btn { width: 42px; height: 42px; min-width: 42px; padding: 0; margin: 0; border-radius: 50%; background: linear-gradient(135deg, #667eea, #764ba2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .profile-btn { width: 42px; height: 42px; min-width: 42px; padding: 0; margin: 0; border-radius: 50%; background: linear-gradient(135deg, #f6a723, #e8821e); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  body.theme-purple .profile-btn { background: linear-gradient(135deg, #667eea, #764ba2); }
   .profile-btn svg { width: 22px; height: 22px; fill: #fff; }
   input[type=text] { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; transition: border-color .15s; }
-  input[type=text]:focus { border-color: #667eea; }
-  button.tr { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; transition: opacity .15s; }
+  input[type=text]:focus { border-color: #f6a723; }
+  body.theme-purple input[type=text]:focus { border-color: #667eea; }
+  button.tr { width: 100%; padding: 14px; background: linear-gradient(135deg, #f6a723, #e8821e); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; transition: opacity .15s; }
+  body.theme-purple button.tr { background: linear-gradient(135deg, #667eea, #764ba2); }
   button.tr:hover { opacity: 0.9; }
   .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
-  .word { font-size: 22px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px; }
+  .word { font-size: 22px; font-weight: bold; color: #e8821e; white-space: pre-wrap; margin-bottom: 5px; }
+  body.theme-purple .word { color: #764ba2; }
   .fixed-badge { display: inline-block; font-size: 12px; font-weight: bold; color: #059669; background: #ecfdf5; border-left: 4px solid #10b981; padding: 6px 10px; border-radius: 4px; margin-top: 8px; }
   .warning { color: #d97706; font-size: 13px; font-weight: bold; margin-top: 8px; padding: 8px; background: #fffbeb; border-left: 4px solid #d97706; border-radius: 4px;}
   .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
-  .copy { margin-top: 10px; width: auto; padding: 8px 16px; font-size: 13px; background: #764ba2; }
+  .copy { margin-top: 10px; width: auto; padding: 8px 16px; font-size: 13px; background: #e8821e; }
+  body.theme-purple .copy { background: #764ba2; }
   .history { margin-top: 20px; border-top: 1px solid #eee; padding-top: 12px; display: none; }
   .history.show { display: block; }
   .history h4 { margin: 0 0 8px; font-size: 13px; color: #666; }
   .hitem { font-size: 13px; padding: 6px 0; color: #444; border-bottom: 1px dashed #eee; cursor: pointer; }
-  .hitem:hover { color: #764ba2; }
-  .hitem b { color: #764ba2; }
+  .hitem:hover { color: #e8821e; }
+  body.theme-purple .hitem:hover { color: #764ba2; }
+  .hitem b { color: #e8821e; }
+  body.theme-purple .hitem b { color: #764ba2; }
   .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; align-items: center; justify-content: center; padding: 20px; }
   .overlay.show { display: flex; }
   .modal { background: #fff; border-radius: 16px; padding: 24px; width: 100%; max-width: 380px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
   .modal h3 { margin: 0 0 14px; color: #333; }
+  .msection { font-size: 13px; font-weight: bold; color: #888; margin: 14px 0 8px; }
   .gopt { display: flex; align-items: center; gap: 10px; padding: 12px; border: 2px solid #e0e0e0; border-radius: 10px; margin-bottom: 10px; cursor: pointer; transition: border-color .15s; }
-  .gopt:hover { border-color: #b4b9f5; }
-  .gopt.sel { border-color: #764ba2; background: #f7f3ff; }
+  .gopt:hover { border-color: #f0c07a; }
+  .gopt.sel { border-color: #e8821e; background: #fff8ee; }
   .gopt input { margin: 0; }
-  .modal .save { width: 100%; padding: 12px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; }
+  .topt { display: inline-block; padding: 10px 16px; border: 2px solid #e0e0e0; border-radius: 10px; margin: 0 8px 8px 0; cursor: pointer; font-size: 14px; transition: border-color .15s; }
+  .topt.sel { border-color: #e8821e; background: #fff8ee; font-weight: bold; }
+  .modal .save { width: 100%; padding: 12px; background: linear-gradient(135deg, #f6a723, #e8821e); color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; margin-top: 8px; }
   .modal .close { margin-top: 8px; width: 100%; padding: 10px; background: #f0f0f0; color: #555; border: none; border-radius: 10px; font-size: 14px; cursor: pointer; }
 </style>
 </head>
-<body>
+<body class="theme-orange">
 <div class="wrap">
   <div class="card">
     <div class="head">
-      <h2>Переводчик v9.1 (RU/EN → Veljano)</h2>
+      <h2>Переводчик v9.2 (RU/EN → Veljano)</h2>
       <button class="profile-btn" onclick="openProfile()" title="Профиль">
         <svg viewBox="0 0 24 24"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
       </button>
@@ -79,9 +91,13 @@ HTML = r"""
 <div class="overlay" id="overlay">
   <div class="modal">
     <h3>Профиль</h3>
+    <div class="msection">Пол</div>
     <label class="gopt" onclick="pickGender('male', this)"><input type="radio" name="gender" value="male"> Мужской</label>
     <label class="gopt" onclick="pickGender('female', this)"><input type="radio" name="gender" value="female"> Женский</label>
     <label class="gopt" onclick="pickGender('none', this)"><input type="radio" name="gender" value="none"> Не указывать</label>
+    <div class="msection">Фон</div>
+    <span class="topt" onclick="pickTheme('orange', this)">🟠 Оранжевый</span>
+    <span class="topt" onclick="pickTheme('purple', this)">🟣 Фиолетовый</span>
     <button class="save" onclick="saveProfile()">Сохранить</button>
     <button class="close" onclick="closeProfile()">Закрыть</button>
   </div>
@@ -89,24 +105,28 @@ HTML = r"""
 
 <script>
   let gender = localStorage.getItem('veljano_gender') || 'none';
+  let theme = localStorage.getItem('veljano_theme') || 'orange';
   const history = [];
 
-  function setEx(t) { document.getElementById('word').value = t; doTranslate(); }
+  function applyTheme(t) {
+    document.body.className = 'theme-' + t;
+    document.querySelectorAll('.topt').forEach(el => el.classList.toggle('sel', el.textContent.includes('Оранжевый') ? t === 'orange' : t === 'purple'));
+  }
+  applyTheme(theme);
 
   function openProfile() {
     document.getElementById('overlay').classList.add('show');
-    const val = gender === 'none' ? 'none' : gender;
-    document.querySelectorAll('input[name=gender]').forEach(r => r.checked = r.value === val);
-    markSelected(val);
+    document.querySelectorAll('input[name=gender]').forEach(r => r.checked = r.value === gender);
+    document.querySelectorAll('.gopt').forEach(l => l.classList.toggle('sel', l.querySelector('input').value === gender));
+    document.querySelectorAll('.topt').forEach(el => el.classList.toggle('sel', el.textContent.includes('Оранжевый') ? theme === 'orange' : theme === 'purple'));
   }
   function closeProfile() { document.getElementById('overlay').classList.remove('show'); }
-  function markSelected(val) {
-    document.querySelectorAll('.gopt').forEach(l => l.classList.toggle('sel', l.querySelector('input').value === val));
-  }
-  function pickGender(val, el) { el.querySelector('input').checked = true; markSelected(val); }
+  function pickGender(val, el) { el.querySelector('input').checked = true; }
+  function pickTheme(val, el) { theme = val; applyTheme(val); }
   function saveProfile() {
     gender = document.querySelector('input[name=gender]:checked').value;
     localStorage.setItem('veljano_gender', gender);
+    localStorage.setItem('veljano_theme', theme);
     closeProfile();
   }
 
@@ -170,7 +190,10 @@ EN_NGRAMS = defaultdict(Counter)          # EN n-граммы -> VEL
 KNOWN_WORDS = {"ru": set(), "en": set()}
 STEM_INDEX = {}                           # корень -> перевод (строится из всех словарей)
 
-GRAMMAR_RULES = {}                        # НОВОЕ: правила грамматики (из файла Velgrammar)
+# ГРАММАТИКА: правила спряжения, суффиксы инфинитива и простые замены
+GRAMMAR_CONJ = {}                         # лицо -> (окончания, буква Veljano)
+GRAMMAR_INF_SUFFIXES = ["ть", "ти", "чь", "т"]
+GRAMMAR_RULES = {}                        # простые замены слов
 
 # Русские окончания (объявляем заранее — нужны и индексу корней, и шагам)
 RU_ENDINGS = (
@@ -368,26 +391,43 @@ def train_engine():
 
 IS_LOADED = train_engine()
 
-# ─────────────────────────── НОВОЕ: ГРАММАТИКА ───────────────────────────
-# Формат файла Velgrammar (заполним вместе потом):
-#   строки, начинающиеся с # — комментарии;
-#   правило замены:  ЧТО -> НА ЧТО   (стрелка -> или →)
-#     пример:  ma  ->  mj            (слово ma всегда заменяется на mj)
-#   правило с контекстом (необязательно, поддержу позже): помечаем комментарием
-#     # TODO: контекстные правила
+# ─────────────────────────── ГРАММАТИКА ───────────────────────────
 def parse_grammar(text):
+    """Парсер Velgrammar: правила спряжения CONJ, суффиксы INF и простые замены."""
     rules = 0
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or line.startswith("//"):
             continue
-        m = re.match(r"^(.{1,60}?)\s*(?:->|→)\s*(.+)$", line)
-        if not m:
+
+        # CONJ 1: ю, у → ï
+        m = re.match(r"^CONJ\s*([123])\s*[:=]\s*(.+?)\s*(?:->|→|=>)\s*(\S+)$",
+                     line, re.IGNORECASE)
+        if m:
+            person = m.group(1)
+            endings = tuple(e.strip().lower() for e in re.split(r"[,;]+", m.group(2)) if e.strip())
+            letter = m.group(3).strip()
+            if endings and letter:
+                GRAMMAR_CONJ[person] = (endings, letter)
+                rules += 1
             continue
-        left, right = m.group(1).strip(), m.group(2).strip()
-        if left and right and left != right:
-            GRAMMAR_RULES[left] = right
-            rules += 1
+
+        # INF: ть, ти, чь, т
+        m = re.match(r"^INF\s*[:=]\s*(.+)$", line, re.IGNORECASE)
+        if m:
+            sufs = [e.strip().lower() for e in re.split(r"[,;]+", m.group(1)) if e.strip()]
+            if sufs:
+                GRAMMAR_INF_SUFFIXES[:] = sufs
+                rules += 1
+            continue
+
+        # Простая замена целого слова (обратная совместимость): ma -> mj
+        m = re.match(r"^(.{1,60}?)\s*(?:->|→)\s*(.+)$", line)
+        if m:
+            left, right = m.group(1).strip(), m.group(2).strip()
+            if left and right and left != right:
+                GRAMMAR_RULES[left] = right
+                rules += 1
     return rules
 
 def load_grammar():
@@ -404,7 +444,7 @@ def load_grammar():
 
 GRAMMAR_LOADED = load_grammar()
 
-# Применение грамматических правил к готовому переводу (целыми словами)
+# Простые замены целыми словами
 def apply_grammar(text):
     if not GRAMMAR_RULES or not text:
         return text
@@ -412,13 +452,44 @@ def apply_grammar(text):
     out = [GRAMMAR_RULES.get(t, t) for t in tokens]
     return " ".join(out)
 
-# ─────────────────────────── НОВОЕ: ФОРМА ПО ПОЛУ ───────────────────────────
-# Слово Ï (в любом регистре, как отдельное слово):
-#   мужской  -> Ïj
-#   женский  -> Jï
-#   не указан-> как в словаре (без изменений)
-_GENDER_BOUND_L = r"(?<![\wÏï])"   # перед словом нет буквы/цифры
-_GENDER_BOUND_R = r"(?![\wÏï])"    # после слова нет буквы/цифры (чтобы не задеть Ïj)
+# Замена последней o/ï в слове Veljano на букву лица
+def replace_inf_letter(vel_word, letter):
+    idx = None
+    for i, ch in enumerate(vel_word):
+        if ch in ("o", "ï", "O", "Ï"):
+            idx = i
+    if idx is None:
+        return None
+    return vel_word[:idx] + letter + vel_word[idx + 1:]
+
+def step_conjugate(target_word, lang="ru"):
+    """Ч: грамматическое спряжение.
+    'делаю' не в словаре → окончание 'ю' = 1 лицо → основа 'дела' + 'ть' =
+    'делать' в словаре = djawo → последняя o заменяется на ï → djawï."""
+    if lang != "ru" or not GRAMMAR_CONJ or len(target_word) < 4:
+        return None, None
+    w = target_word
+    # возвратная частица -ся/-сь мешает разбору окончания — убираем её
+    if w.endswith("ся") or w.endswith("сь"):
+        w = w[:-2]
+        if len(w) < 4:
+            return None, None
+    for person, (endings, letter) in GRAMMAR_CONJ.items():
+        for e in sorted(endings, key=len, reverse=True):
+            if w.endswith(e) and len(w) - len(e) >= 2:
+                stem = w[:-len(e)]
+                for suf in GRAMMAR_INF_SUFFIXES:
+                    cand = stem + suf
+                    res, _ = step_a(cand, lang)
+                    if res:
+                        new_vel = replace_inf_letter(res, letter)
+                        if new_vel:
+                            return new_vel, f"Ч: Спряжение ({target_word} → {cand}, {person} л.)"
+    return None, None
+
+# ─────────────────────────── ФОРМА ПО ПОЛУ ───────────────────────────
+_GENDER_BOUND_L = r"(?<![\wÏï])"
+_GENDER_BOUND_R = r"(?![\wÏï])"
 
 def apply_gender(text, gender):
     if not text or gender not in ("male", "female"):
@@ -927,6 +998,7 @@ FULL_STEPS = CORE_STEPS + [
     step_en_endings,      # П
     step_translit,        # Т
     step_root,            # И
+    step_conjugate,       # Ч — грамматическое спряжение
     step_partial_dict,    # У
     step_split,           # М
     step_typo,            # К
@@ -1063,6 +1135,13 @@ def debug():
             stems[s] = STEM_INDEX[s]
     return jsonify({
         "IS_LOADED": IS_LOADED,
+        "грамматика_загружена": GRAMMAR_LOADED,
+        "правил_грамматики": len(GRAMMAR_RULES),
+        "спряжение_лиц": {
+            f"{p} л.": {"окончания": list(e), "буква": l}
+            for p, (e, l) in GRAMMAR_CONJ.items()
+        },
+        "суффиксы_инфинитива": GRAMMAR_INF_SUFFIXES,
         "блоков_корпуса": len(LINE_BLOCKS),
         "словарь_фраз_ru": len(PHRASE_DICT),
         "словарь_слов_ru": len(STRICT_DICT),
@@ -1073,7 +1152,6 @@ def debug():
         "known_ru": len(KNOWN_WORDS["ru"]),
         "known_en": len(KNOWN_WORDS["en"]),
         "индекс_корней": len(STEM_INDEX),
-        "правил_грамматики": len(GRAMMAR_RULES),
         "запрошенное_слово": word,
         "есть_в_PHRASE_DICT": word in PHRASE_DICT,
         "есть_в_STRICT_DICT": word in STRICT_DICT,
