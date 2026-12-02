@@ -10,23 +10,31 @@ CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
 
+# НОВОЕ: файл грамматики
+GRAMMAR_URLS = [
+    "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Velgrammar",
+]
+
 HTML = r"""
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v8.8 RU/EN)</title>
+<title>Нейро-переводчик Veljano AI (v9.1 RU/EN)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
   .wrap { width: 100%; max-width: 600px; }
   .card { background: #fff; padding: 28px; border-radius: 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
-  h2 { margin-top: 0; color: #333; font-size: 20px; }
-  input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; transition: border-color .15s; }
-  input:focus { border-color: #667eea; }
-  button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; transition: opacity .15s; }
-  button:hover { opacity: 0.9; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
+  h2 { margin: 0; color: #333; font-size: 20px; }
+  .profile-btn { width: 42px; height: 42px; min-width: 42px; padding: 0; margin: 0; border-radius: 50%; background: linear-gradient(135deg, #667eea, #764ba2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .profile-btn svg { width: 22px; height: 22px; fill: #fff; }
+  input[type=text] { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; transition: border-color .15s; }
+  input[type=text]:focus { border-color: #667eea; }
+  button.tr { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; transition: opacity .15s; }
+  button.tr:hover { opacity: 0.9; }
   .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
   .word { font-size: 22px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px; }
@@ -40,21 +48,67 @@ HTML = r"""
   .hitem { font-size: 13px; padding: 6px 0; color: #444; border-bottom: 1px dashed #eee; cursor: pointer; }
   .hitem:hover { color: #764ba2; }
   .hitem b { color: #764ba2; }
+  .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; align-items: center; justify-content: center; padding: 20px; }
+  .overlay.show { display: flex; }
+  .modal { background: #fff; border-radius: 16px; padding: 24px; width: 100%; max-width: 380px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .modal h3 { margin: 0 0 14px; color: #333; }
+  .gopt { display: flex; align-items: center; gap: 10px; padding: 12px; border: 2px solid #e0e0e0; border-radius: 10px; margin-bottom: 10px; cursor: pointer; transition: border-color .15s; }
+  .gopt:hover { border-color: #b4b9f5; }
+  .gopt.sel { border-color: #764ba2; background: #f7f3ff; }
+  .gopt input { margin: 0; }
+  .modal .save { width: 100%; padding: 12px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; }
+  .modal .close { margin-top: 8px; width: 100%; padding: 10px; background: #f0f0f0; color: #555; border: none; border-radius: 10px; font-size: 14px; cursor: pointer; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card">
-    <h2>Переводчик v8.8 (RU/EN → Veljano)</h2>
+    <div class="head">
+      <h2>Переводчик v9.1 (RU/EN → Veljano)</h2>
+      <button class="profile-btn" onclick="openProfile()" title="Профиль">
+        <svg viewBox="0 0 24 24"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
+      </button>
+    </div>
     <input type="text" id="word" placeholder="Введите текст (рус / англ)..." onkeypress="if(event.key==='Enter') doTranslate()">
-    <button onclick="doTranslate()">Перевести</button>
+    <button class="tr" onclick="doTranslate()">Перевести</button>
     <div class="result" id="result"></div>
     <div class="history" id="history"><h4>Последние переводы</h4><div id="hlist"></div></div>
   </div>
 </div>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h3>Профиль</h3>
+    <label class="gopt" onclick="pickGender('male', this)"><input type="radio" name="gender" value="male"> Мужской</label>
+    <label class="gopt" onclick="pickGender('female', this)"><input type="radio" name="gender" value="female"> Женский</label>
+    <label class="gopt" onclick="pickGender('none', this)"><input type="radio" name="gender" value="none"> Не указывать</label>
+    <button class="save" onclick="saveProfile()">Сохранить</button>
+    <button class="close" onclick="closeProfile()">Закрыть</button>
+  </div>
+</div>
+
 <script>
+  let gender = localStorage.getItem('veljano_gender') || 'none';
   const history = [];
+
   function setEx(t) { document.getElementById('word').value = t; doTranslate(); }
+
+  function openProfile() {
+    document.getElementById('overlay').classList.add('show');
+    const val = gender === 'none' ? 'none' : gender;
+    document.querySelectorAll('input[name=gender]').forEach(r => r.checked = r.value === val);
+    markSelected(val);
+  }
+  function closeProfile() { document.getElementById('overlay').classList.remove('show'); }
+  function markSelected(val) {
+    document.querySelectorAll('.gopt').forEach(l => l.classList.toggle('sel', l.querySelector('input').value === val));
+  }
+  function pickGender(val, el) { el.querySelector('input').checked = true; markSelected(val); }
+  function saveProfile() {
+    gender = document.querySelector('input[name=gender]:checked').value;
+    localStorage.setItem('veljano_gender', gender);
+    closeProfile();
+  }
 
   async function doTranslate() {
     const w = document.getElementById('word').value;
@@ -65,11 +119,13 @@ HTML = r"""
 
     try {
       const r = await fetch('/api/translate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({word: w})
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({word: w, gender: gender})
       });
       const d = await r.json();
       let html = `<div class="word">${d.translation}</div>`;
       if (d.corrected) html += `<div class="fixed-badge">✓ Исправлено: ${d.corrected}</div>`;
+      if (d.gender_applied) html += `<div class="fixed-badge">👤 Форма по полу: ${d.gender_applied}</div>`;
       if (d.warning) html += `<div class="warning">⚠️ ${d.warning}</div>`;
       html += `<div class="source">Источник: ${d.source}</div>`;
       html += `<button class="copy" onclick="copyResult(this)">Копировать</button>`;
@@ -106,12 +162,23 @@ PHRASE_DICT = {}                          # RU -> VEL (фраза)
 STRICT_DICT = {}                          # RU -> VEL (1:1)
 EN_PHRASE_DICT = {}                       # EN -> VEL (фраза)
 EN_STRICT_DICT = {}                       # EN -> VEL (1:1)
+PHRASE_WORD_DICT = {}                     # слова, извлечённые из фраз («бел снег» -> «бел», «снег»)
 LINE_BLOCKS = []                          # [{ru:[], en:[], vel:[]}]
 GENERATED_NGRAMS = defaultdict(Counter)   # RU n-граммы -> VEL
 EN_NGRAMS = defaultdict(Counter)          # EN n-граммы -> VEL
 
-# НОВОЕ: известные слова корпуса — для исправления опечаток, поиска по корню и раскладки
 KNOWN_WORDS = {"ru": set(), "en": set()}
+STEM_INDEX = {}                           # корень -> перевод (строится из всех словарей)
+
+GRAMMAR_RULES = {}                        # НОВОЕ: правила грамматики (из файла Velgrammar)
+
+# Русские окончания (объявляем заранее — нужны и индексу корней, и шагам)
+RU_ENDINGS = (
+    "ами", "ями", "ого", "ому", "ыми", "ими", "ешь", "ете", "ишь", "ите",
+    "ая", "яя", "ое", "ее", "ые", "ие", "ой", "ый", "ий", "ем", "ом",
+    "ам", "ах", "ов", "ев", "ей", "ия", "ью", "ть", "ся", "сь",
+    "ла", "ло", "ли", "ы", "и", "а", "я", "о", "е", "у", "ю", "ь", "й"
+)
 
 def clean_text(text):
     text = text.lower().replace('ё', 'е')
@@ -187,7 +254,6 @@ def parse_corpus_lines(text):
                 elif current_lang == "en" and en_lines:
                     en_lines[-1] += " " + line
 
-        # Чистим возможные ярлыки внутри значений
         ru_lines = [strip_lang_label(x) for x in ru_lines if x.strip()]
         en_lines = [strip_lang_label(x) for x in en_lines if x.strip()]
         vel_lines = [strip_lang_label(x) for x in vel_lines if x.strip()]
@@ -196,34 +262,52 @@ def parse_corpus_lines(text):
             blocks.append({"ru": ru_lines, "en": en_lines, "vel": vel_lines})
     return blocks
 
-# НОВОЕ: разбор словарных строк вида "Бел = afro..." (со знаком равенства)
+# Разбор словарных строк вида "бел = ..." / "бел — ..." / "бел - ..."
+_DICT_SEP_RE = re.compile(r"^(.{1,60}?)\s*(?:=|—|–|\s-\s)\s*(.+)$")
+
+def add_dict_entry(left, right):
+    left_clean = clean_text(left)
+    if not left_clean:
+        return
+    right = strip_lang_label(right.strip())
+    if not right:
+        return
+    lang = "ru" if re.search(r"[а-яё]", left_clean) else "en"
+    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
+    sd = STRICT_DICT if lang == "ru" else EN_STRICT_DICT
+    if left_clean not in pd:
+        pd[left_clean] = right
+        KNOWN_WORDS[lang].update(tokenize(left))
+    lw = tokenize(left)
+    rw = tokenize(right)
+    if len(lw) == 1 and len(rw) == 1 and lw[0] not in sd:
+        sd[lw[0]] = right
+
 def parse_dict_lines(text):
     for line in text.splitlines():
         line = line.strip()
-        if not line or "=" not in line:
+        if not line or len(line) < 5:
             continue
-        m = re.match(r"^([^:=]+?)\s*=\s*(.+)$", line)
+        m = _DICT_SEP_RE.match(line)
         if not m:
             continue
         left, right = m.group(1).strip(), m.group(2).strip()
         if ":" in left or not left or not right:
             continue
-        left_clean = clean_text(left)
-        if not left_clean:
-            continue
-        right = strip_lang_label(right)
-        if not right:
-            continue
-        lang = "ru" if re.search(r"[а-яё]", left_clean) else "en"
-        pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
-        sd = STRICT_DICT if lang == "ru" else EN_STRICT_DICT
-        if left_clean not in pd:
-            pd[left_clean] = right
-            KNOWN_WORDS[lang].update(tokenize(left))
-        lw = tokenize(left)
-        rw = tokenize(right)
-        if len(lw) == 1 and len(rw) == 1 and lw[0] not in sd:
-            sd[lw[0]] = right
+        add_dict_entry(left, right)
+
+def build_phrase_word_dict():
+    """Из каждой фразы 'бел снег = X Y' извлекаем слова: 'бел' -> X, 'снег' -> Y."""
+    for pd, lang in ((PHRASE_DICT, "ru"), (EN_PHRASE_DICT, "en")):
+        for key, val in pd.items():
+            k_words = tokenize(key)
+            v_words = tokenize(val)
+            if len(k_words) < 2 or len(k_words) != len(v_words):
+                continue
+            for kw, vw in zip(k_words, v_words):
+                if kw not in PHRASE_WORD_DICT:
+                    PHRASE_WORD_DICT[kw] = vw
+                    KNOWN_WORDS[lang].add(kw)
 
 def train_engine():
     global LINE_BLOCKS
@@ -237,7 +321,6 @@ def train_engine():
             for block in blocks:
                 vel = block["vel"]
 
-                # НОВОЕ: копим словарь известных слов для опечаток/корней
                 for line in block["ru"]:
                     KNOWN_WORDS["ru"].update(tokenize(line))
                 for line in block["en"]:
@@ -277,8 +360,6 @@ def train_engine():
                                 v_chunk = " ".join(v_words[i:i + n])
                                 EN_NGRAMS[e_chunk][v_chunk] += 1
 
-            # НОВОЕ: словарные строки "X = Y" загружаем после корпуса,
-            # чтобы словарь имел приоритет
             parse_dict_lines(text)
             return True
         except Exception as e:
@@ -286,6 +367,71 @@ def train_engine():
     return False
 
 IS_LOADED = train_engine()
+
+# ─────────────────────────── НОВОЕ: ГРАММАТИКА ───────────────────────────
+# Формат файла Velgrammar (заполним вместе потом):
+#   строки, начинающиеся с # — комментарии;
+#   правило замены:  ЧТО -> НА ЧТО   (стрелка -> или →)
+#     пример:  ma  ->  mj            (слово ma всегда заменяется на mj)
+#   правило с контекстом (необязательно, поддержу позже): помечаем комментарием
+#     # TODO: контекстные правила
+def parse_grammar(text):
+    rules = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line.startswith("//"):
+            continue
+        m = re.match(r"^(.{1,60}?)\s*(?:->|→)\s*(.+)$", line)
+        if not m:
+            continue
+        left, right = m.group(1).strip(), m.group(2).strip()
+        if left and right and left != right:
+            GRAMMAR_RULES[left] = right
+            rules += 1
+    return rules
+
+def load_grammar():
+    for url in GRAMMAR_URLS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            text = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+            n = parse_grammar(text)
+            print(f"[NLP] Грамматика загружена: {n} правил")
+            return True
+        except Exception as e:
+            print(f"[NLP] Грамматика не загрузилась: {e}")
+    return False
+
+GRAMMAR_LOADED = load_grammar()
+
+# Применение грамматических правил к готовому переводу (целыми словами)
+def apply_grammar(text):
+    if not GRAMMAR_RULES or not text:
+        return text
+    tokens = text.split(" ")
+    out = [GRAMMAR_RULES.get(t, t) for t in tokens]
+    return " ".join(out)
+
+# ─────────────────────────── НОВОЕ: ФОРМА ПО ПОЛУ ───────────────────────────
+# Слово Ï (в любом регистре, как отдельное слово):
+#   мужской  -> Ïj
+#   женский  -> Jï
+#   не указан-> как в словаре (без изменений)
+_GENDER_BOUND_L = r"(?<![\wÏï])"   # перед словом нет буквы/цифры
+_GENDER_BOUND_R = r"(?![\wÏï])"    # после слова нет буквы/цифры (чтобы не задеть Ïj)
+
+def apply_gender(text, gender):
+    if not text or gender not in ("male", "female"):
+        return text, None
+    if gender == "male":
+        repl = "Ïj"
+    else:
+        repl = "Jï"
+    new_text = re.sub(
+        _GENDER_BOUND_L + r"[Ïï]" + _GENDER_BOUND_R,
+        repl, text
+    )
+    return new_text, repl
 
 def get_python_dict():
     try:
@@ -299,8 +445,35 @@ def get_python_dict():
 
 PY_DICT = get_python_dict()
 
-# НОВОЕ: слова из PY_DICT тоже считаем известными
+def load_local_dict_files():
+    for fname in ("dictionary.txt", "Dictionary.txt", "dict.txt", "DICT.txt"):
+        if os.path.exists(fname):
+            try:
+                with open(fname, encoding="utf-8") as f:
+                    parse_dict_lines(f.read())
+            except Exception as e:
+                print(f"[NLP] Не удалось прочитать {fname}: {e}")
+
+load_local_dict_files()
+
 KNOWN_WORDS["ru"].update(PY_DICT.keys())
+
+build_phrase_word_dict()
+
+def build_stem_index():
+    sources = [PHRASE_DICT, PY_DICT, PHRASE_WORD_DICT, STRICT_DICT]
+    for src in sources:
+        for key, val in src.items():
+            words = tokenize(key)
+            if len(words) != 1:
+                continue
+            w = words[0]
+            STEM_INDEX.setdefault(w, val)
+            for ending in RU_ENDINGS:
+                if w.endswith(ending) and len(w) - len(ending) >= 3:
+                    STEM_INDEX.setdefault(w[:-len(ending)], val)
+
+build_stem_index()
 
 def detect_lang(text):
     if re.search(r"[а-яА-ЯёЁ]", text):
@@ -309,26 +482,13 @@ def detect_lang(text):
         return "en"
     return "ru"
 
-# ─────────────────────────── СПРАВОЧНИКИ ДЛЯ НОВЫХ ШАГОВ ───────────────────────────
+# ─────────────────────────── СПРАВОЧНИКИ ДЛЯ ШАГОВ ───────────────────────────
 
-# Русские окончания для поиска по корню (от длинных к коротким)
-RU_ENDINGS = (
-    "ами", "ями", "ого", "ому", "ыми", "ими", "ешь", "ете", "ишь", "ите",
-    "ая", "яя", "ое", "ее", "ые", "ие", "ой", "ый", "ий", "ем", "ом",
-    "ам", "ах", "ов", "ев", "ей", "ия", "ью", "ть", "ся", "сь",
-    "ла", "ло", "ли", "ы", "и", "а", "я", "о", "е", "у", "ю", "ь", "й"
-)
-
-# Английские окончания
 EN_ENDINGS = ("ing", "ies", "ed", "es", "est", "er", "ly", "s")
 
-# Русские приставки (от длинных к коротким)
 RU_PREFIXES = ("под", "пере", "при", "про", "раз", "рас", "за", "на", "по", "вы", "до", "об", "от", "не", "с", "о", "у")
-
-# Английские приставки
 EN_PREFIXES = ("over", "under", "dis", "mis", "un", "re")
 
-# Латиница → кириллица (транслитерация)
 TRANSLIT_PAIRS = [
     ("shch", "щ"), ("zh", "ж"), ("ch", "ч"), ("sh", "ш"), ("ya", "я"),
     ("yu", "ю"), ("ts", "ц"), ("yo", "е"), ("a", "а"), ("b", "б"),
@@ -349,10 +509,9 @@ def translit_to_ru(word):
                 i += len(lat)
                 break
         else:
-            return None  # есть нечитаемый символ — не транслит
+            return None
     return result
 
-# Соседние клавиши на клавиатуре (для опечаток мимо клавиши)
 _KB_ROWS = ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю",
             "qwertyuiop", "asdfghjkl", "zxcvbnm"]
 KB_ADJ = defaultdict(set)
@@ -363,212 +522,10 @@ for _row in _KB_ROWS:
         if _i < len(_row) - 1:
             KB_ADJ[_ch].add(_row[_i + 1])
 
-# Латиница → кириллица (введено в английской раскладке)
 LAYOUT_MAP = str.maketrans(
     "qwertyuiop[]asdfghjkl;'zxcvbnm,./",
     "йцукенгшщзхъфывапролджэячсмитьбю."
 )
-
-# ─────────────────────────── НОВОЕ: ИСПРАВЛЕНИЕ ОПЕЧАТОК И РАСКЛАДКИ ───────────────────────────
-
-def step_typo(target_word, lang="ru"):
-    """К: исправление опечатки — находим ближайшее известное слово и переводим его."""
-    if len(target_word) < 3:
-        return None, None
-    known = KNOWN_WORDS[lang]
-    limit = 1 if len(target_word) <= 5 else 2
-    best, best_d = None, None
-    for kw in known:
-        if abs(len(kw) - len(target_word)) > 2:
-            continue
-        d = levenshtein_distance(target_word, kw)
-        if d == 0 or d > limit:
-            continue
-        if best is None or d < best_d or (d == best_d and len(kw) > len(best)):
-            best, best_d = kw, d
-    if best:
-        res, _ = _core_translate(best, lang)
-        if res:
-            return res, f"К: Исправление опечатки ({target_word} → {best})"
-    return None, None
-
-def step_keyboard(target_word, lang="ru"):
-    """С: опечатка мимо клавиши — заменяем один символ на соседний по клавиатуре."""
-    if len(target_word) < 3:
-        return None, None
-    known = KNOWN_WORDS[lang]
-    for i, ch in enumerate(target_word):
-        for nb in KB_ADJ.get(ch, ()):
-            cand = target_word[:i] + nb + target_word[i + 1:]
-            if cand in known:
-                res, _ = _core_translate(cand, lang)
-                if res:
-                    return res, f"С: Соседняя клавиша ({target_word} → {cand})"
-    return None, None
-
-def step_layout(target_word, lang="ru"):
-    """Л: слово набрано не в той раскладке — переключаем и переводим."""
-    fixed = target_word.translate(LAYOUT_MAP)
-    if fixed == target_word or not re.search(r"[а-яё]", fixed):
-        return None, None
-    res, _ = _core_translate(fixed, lang)
-    if res:
-        return res, f"Л: Исправление раскладки ({target_word} → {fixed})"
-    return None, None
-
-def step_translit(target_word, lang="ru"):
-    """Т: русское слово набрано латиницей (privet → привет)."""
-    if lang != "ru" or not re.search(r"[a-z]", target_word):
-        return None, None
-    fixed = translit_to_ru(target_word)
-    if not fixed or fixed == target_word:
-        return None, None
-    if fixed in KNOWN_WORDS["ru"]:
-        res, _ = _core_translate(fixed, "ru")
-        if res:
-            return res, f"Т: Транслитерация ({target_word} → {fixed})"
-    return None, None
-
-def step_root(target_word, lang="ru"):
-    """И: поиск по корню.
-    1) У запроса отрезаем окончания: 'белый' → 'бел'.
-    2) Запрос — корень известного слова: 'красив' → 'красивый'."""
-    if len(target_word) < 3:
-        return None, None
-
-    # 1) Отсекаем окончания у запроса, от самых длинных к коротким
-    for ending in RU_ENDINGS:
-        if target_word.endswith(ending) and len(target_word) - len(ending) >= 3:
-            stem = target_word[:-len(ending)]
-            res, _ = step_a(stem, lang)
-            if res:
-                return res, f"И: Поиск по корню ({target_word} → {stem})"
-    # запасной путь — просто отрезаем по одному символу (до корня из 3 букв)
-    for cut in range(len(target_word) - 1, 2, -1):
-        stem = target_word[:cut]
-        res, _ = step_a(stem, lang)
-        if res:
-            return res, f"И: Поиск по корню ({target_word} → {stem})"
-
-    # 2) Запрос — корень более длинного известного слова
-    if len(target_word) >= 3:
-        known = KNOWN_WORDS[lang]
-        cands = [k for k in known if k.startswith(target_word) and len(k) > len(target_word) + 1]
-        cands.sort(key=len)
-        for c in cands[:5]:
-            res, _ = _core_translate(c, lang)
-            if res:
-                return res, f"И: Поиск по корню ({target_word} → {c})"
-    return None, None
-
-def step_variants(target_word, lang="ru"):
-    """Н: подбор формы слова — заменяем окончание на другие и проверяем словарь."""
-    if len(target_word) < 4:
-        return None, None
-    endings = RU_ENDINGS if lang == "ru" else EN_ENDINGS
-    known = KNOWN_WORDS[lang]
-    candidates = set()
-    for e in endings:
-        if target_word.endswith(e) and len(target_word) - len(e) >= 3:
-            stem = target_word[:-len(e)]
-            for e2 in endings:
-                cand = stem + e2
-                if cand in known:
-                    candidates.add(cand)
-    for cand in sorted(candidates, key=len):
-        res, _ = _core_translate(cand, lang)
-        if res:
-            return res, f"Н: Подбор формы ({target_word} → {cand})"
-    return None, None
-
-def step_prefix(target_word, lang="ru"):
-    """О: отсечение приставки — 'побелый' → 'белый'."""
-    prefixes = RU_PREFIXES if lang == "ru" else EN_PREFIXES
-    for p in prefixes:
-        if target_word.startswith(p) and len(target_word) - len(p) >= 3:
-            stem = target_word[len(p):]
-            if stem in KNOWN_WORDS[lang]:
-                res, _ = _core_translate(stem, lang)
-                if res:
-                    return res, f"О: Отсечение приставки ({target_word} → {stem})"
-    return None, None
-
-def step_en_endings(target_word, lang="ru"):
-    """П: английские окончания — beautifuls → beautiful, running → run."""
-    if lang != "en":
-        return None, None
-    for e in EN_ENDINGS:
-        stem = None
-        if e == "ies" and target_word.endswith("ies") and len(target_word) > 4:
-            stem = target_word[:-3] + "y"
-        elif target_word.endswith(e) and len(target_word) - len(e) >= 3:
-            stem = target_word[:-len(e)]
-        if stem and stem in KNOWN_WORDS["en"]:
-            res, _ = _core_translate(stem, "en")
-            if res:
-                return res, f"П: Английское окончание ({target_word} → {stem})"
-    return None, None
-
-def step_double_letter(target_word, lang="ru"):
-    """Ц: удвоенные буквы — 'приивет' → 'привет'."""
-    if len(target_word) < 3:
-        return None, None
-    fixed = re.sub(r"(.)\1+", r"\1", target_word)
-    if fixed == target_word:
-        return None, None
-    if fixed in KNOWN_WORDS[lang]:
-        res, _ = _core_translate(fixed, lang)
-        if res:
-            return res, f"Ц: Удвоенные буквы ({target_word} → {fixed})"
-    return None, None
-
-def step_partial_dict(target_word, lang="ru"):
-    """У: поиск по подстроке — слово является частью словарной статьи или содержит её."""
-    if len(target_word) < 4:
-        return None, None
-    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
-    # словарная статья содержится в запросе: 'красивый' содержит 'красив'
-    contains = [k for k in pd if len(k) >= 3 and k in target_word]
-    contains.sort(key=len, reverse=True)
-    for k in contains[:3]:
-        return pd[k], f"У: Поиск по подстроке ({target_word} ∋ {k})"
-    # запрос содержится в словарной статье: 'красив' внутри 'красивый'
-    inside = [k for k in pd if len(k) >= 4 and target_word in k and clean_text(k) != target_word]
-    inside.sort(key=len)
-    for k in inside[:3]:
-        return pd[k], f"У: Поиск по подстроке ({target_word} ⊂ {k})"
-    return None, None
-
-def step_fuzzy_phrase(target_word, lang="ru"):
-    """Р: нечёткий поиск по фразам — ищем самую близкую статью словаря."""
-    if len(target_word) < 4:
-        return None, None
-    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
-    limit = 1 if len(target_word) <= 6 else 2
-    best, best_d = None, None
-    for k, v in pd.items():
-        if abs(len(k) - len(target_word)) > 2:
-            continue
-        d = levenshtein_distance(target_word, k)
-        if d <= limit and (best is None or d < best_d):
-            best, best_d = v, d
-    if best:
-        return best, f"Р: Нечёткий поиск по фразам"
-    return None, None
-
-def step_split(target_word, lang="ru"):
-    """М: сложное слово из двух известных: 'veljanodom' → veljano + dom."""
-    if len(target_word) < 6:
-        return None, None
-    known = KNOWN_WORDS[lang]
-    for i in range(3, len(target_word) - 2):
-        left, right = target_word[:i], target_word[i:]
-        if left in known and right in known:
-            res_l, _ = _core_translate(left, lang)
-            res_r, _ = _core_translate(right, lang)
-            if res_l and res_r:
-                return f"{res_l} {res_r}", f"М: Разбор сложного слова ({left}+{right})"
-    return None, None
 
 # ─────────────────────────── ШАГИ ───────────────────────────
 def step_a(query, lang="ru"):
@@ -579,6 +536,8 @@ def step_a(query, lang="ru"):
         return pd[q_clean], "А: Точная фраза"
     if q_clean in sd:
         return sd[q_clean], "А: Строгий словарь"
+    if q_clean in PHRASE_WORD_DICT:
+        return PHRASE_WORD_DICT[q_clean], "А: Слово из фразы"
     if q_clean in PY_DICT:
         return PY_DICT[q_clean], "А: Словарь Python"
     return None, None
@@ -687,7 +646,7 @@ def step_ngram(target_word, lang="ru"):
     return None, None
 
 def step_stem(target_word, lang="ru"):
-    """З: корневой/префиксный поиск (для падежных и словообразовательных форм)."""
+    """З: корневой/префиксный поиск."""
     if len(target_word) < 4:
         return None, None
     sd = STRICT_DICT if lang == "ru" else EN_STRICT_DICT
@@ -723,8 +682,197 @@ def step_e(target_word, lang="ru"):
         return best_match, "Е: Поиск по похожести (Левенштейн)"
     return None, None
 
+def step_typo(target_word, lang="ru"):
+    """К: исправление опечатки."""
+    if len(target_word) < 3:
+        return None, None
+    known = KNOWN_WORDS[lang]
+    limit = 1 if len(target_word) <= 5 else 2
+    best, best_d = None, None
+    for kw in known:
+        if abs(len(kw) - len(target_word)) > 2:
+            continue
+        d = levenshtein_distance(target_word, kw)
+        if d == 0 or d > limit:
+            continue
+        if best is None or d < best_d or (d == best_d and len(kw) > len(best)):
+            best, best_d = kw, d
+    if best:
+        res, _ = _core_translate(best, lang)
+        if res:
+            return res, f"К: Исправление опечатки ({target_word} → {best})"
+    return None, None
+
+def step_keyboard(target_word, lang="ru"):
+    """С: опечатка мимо клавиши."""
+    if len(target_word) < 3:
+        return None, None
+    known = KNOWN_WORDS[lang]
+    for i, ch in enumerate(target_word):
+        for nb in KB_ADJ.get(ch, ()):
+            cand = target_word[:i] + nb + target_word[i + 1:]
+            if cand in known:
+                res, _ = _core_translate(cand, lang)
+                if res:
+                    return res, f"С: Соседняя клавиша ({target_word} → {cand})"
+    return None, None
+
+def step_layout(target_word, lang="ru"):
+    """Л: слово набрано не в той раскладке."""
+    fixed = target_word.translate(LAYOUT_MAP)
+    if fixed == target_word or not re.search(r"[а-яё]", fixed):
+        return None, None
+    res, _ = _core_translate(fixed, lang)
+    if res:
+        return res, f"Л: Исправление раскладки ({target_word} → {fixed})"
+    return None, None
+
+def step_translit(target_word, lang="ru"):
+    """Т: русское слово набрано латиницей (privet → привет)."""
+    if lang != "ru" or not re.search(r"[a-z]", target_word):
+        return None, None
+    fixed = translit_to_ru(target_word)
+    if not fixed or fixed == target_word:
+        return None, None
+    if fixed in KNOWN_WORDS["ru"]:
+        res, _ = _core_translate(fixed, "ru")
+        if res:
+            return res, f"Т: Транслитерация ({target_word} → {fixed})"
+    return None, None
+
+def step_root(target_word, lang="ru"):
+    """И: поиск по корню — сначала по индексу корней, потом обычные пути."""
+    if len(target_word) < 3:
+        return None, None
+
+    for ending in RU_ENDINGS:
+        if target_word.endswith(ending) and len(target_word) - len(ending) >= 3:
+            stem = target_word[:-len(ending)]
+            if stem in STEM_INDEX:
+                return STEM_INDEX[stem], f"И: Поиск по корню ({target_word} → {stem})"
+    for cut in range(len(target_word) - 1, 2, -1):
+        stem = target_word[:cut]
+        if stem in STEM_INDEX:
+            return STEM_INDEX[stem], f"И: Поиск по корню ({target_word} → {stem})"
+
+    known = KNOWN_WORDS[lang]
+    cands = [k for k in known if k.startswith(target_word) and len(k) > len(target_word) + 1]
+    cands.sort(key=len)
+    for c in cands[:5]:
+        res, _ = _core_translate(c, lang)
+        if res:
+            return res, f"И: Поиск по корню ({target_word} → {c})"
+    return None, None
+
+def step_variants(target_word, lang="ru"):
+    """Н: подбор формы слова."""
+    if len(target_word) < 4:
+        return None, None
+    endings = RU_ENDINGS if lang == "ru" else EN_ENDINGS
+    known = KNOWN_WORDS[lang]
+    candidates = set()
+    for e in endings:
+        if target_word.endswith(e) and len(target_word) - len(e) >= 3:
+            stem = target_word[:-len(e)]
+            for e2 in endings:
+                cand = stem + e2
+                if cand in known:
+                    candidates.add(cand)
+    for cand in sorted(candidates, key=len):
+        res, _ = _core_translate(cand, lang)
+        if res:
+            return res, f"Н: Подбор формы ({target_word} → {cand})"
+    return None, None
+
+def step_prefix(target_word, lang="ru"):
+    """О: отсечение приставки."""
+    prefixes = RU_PREFIXES if lang == "ru" else EN_PREFIXES
+    for p in prefixes:
+        if target_word.startswith(p) and len(target_word) - len(p) >= 3:
+            stem = target_word[len(p):]
+            if stem in KNOWN_WORDS[lang]:
+                res, _ = _core_translate(stem, lang)
+                if res:
+                    return res, f"О: Отсечение приставки ({target_word} → {stem})"
+    return None, None
+
+def step_en_endings(target_word, lang="ru"):
+    """П: английские окончания — beautifuls → beautiful, running → run."""
+    if lang != "en":
+        return None, None
+    for e in EN_ENDINGS:
+        stem = None
+        if e == "ies" and target_word.endswith("ies") and len(target_word) > 4:
+            stem = target_word[:-3] + "y"
+        elif target_word.endswith(e) and len(target_word) - len(e) >= 3:
+            stem = target_word[:-len(e)]
+        if stem and stem in KNOWN_WORDS["en"]:
+            res, _ = _core_translate(stem, "en")
+            if res:
+                return res, f"П: Английское окончание ({target_word} → {stem})"
+    return None, None
+
+def step_double_letter(target_word, lang="ru"):
+    """Ц: удвоенные буквы — 'приивет' → 'привет'."""
+    if len(target_word) < 3:
+        return None, None
+    fixed = re.sub(r"(.)\1+", r"\1", target_word)
+    if fixed == target_word:
+        return None, None
+    if fixed in KNOWN_WORDS[lang]:
+        res, _ = _core_translate(fixed, lang)
+        if res:
+            return res, f"Ц: Удвоенные буквы ({target_word} → {fixed})"
+    return None, None
+
+def step_partial_dict(target_word, lang="ru"):
+    """У: поиск по подстроке."""
+    if len(target_word) < 4:
+        return None, None
+    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
+    contains = [k for k in pd if len(k) >= 3 and k in target_word]
+    contains.sort(key=len, reverse=True)
+    for k in contains[:3]:
+        return pd[k], f"У: Поиск по подстроке ({target_word} ∋ {k})"
+    inside = [k for k in pd if len(k) >= 4 and target_word in k and clean_text(k) != target_word]
+    inside.sort(key=len)
+    for k in inside[:3]:
+        return pd[k], f"У: Поиск по подстроке ({target_word} ⊂ {k})"
+    return None, None
+
+def step_fuzzy_phrase(target_word, lang="ru"):
+    """Р: нечёткий поиск по фразам."""
+    if len(target_word) < 4:
+        return None, None
+    pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
+    limit = 1 if len(target_word) <= 6 else 2
+    best, best_d = None, None
+    for k, v in pd.items():
+        if abs(len(k) - len(target_word)) > 2:
+            continue
+        d = levenshtein_distance(target_word, k)
+        if d <= limit and (best is None or d < best_d):
+            best, best_d = v, d
+    if best:
+        return best, f"Р: Нечёткий поиск по фразам"
+    return None, None
+
+def step_split(target_word, lang="ru"):
+    """М: сложное слово из двух известных."""
+    if len(target_word) < 6:
+        return None, None
+    known = KNOWN_WORDS[lang]
+    for i in range(3, len(target_word) - 2):
+        left, right = target_word[:i], target_word[i:]
+        if left in known and right in known:
+            res_l, _ = _core_translate(left, lang)
+            res_r, _ = _core_translate(right, lang)
+            if res_l and res_r:
+                return f"{res_l} {res_r}", f"М: Разбор сложного слова ({left}+{right})"
+    return None, None
+
 def step_align_general(target_word, lang="ru"):
-    """Ф: пропорциональное выравнивание — позиция слова в строке проецируется на перевод."""
+    """Ф: пропорциональное выравнивание."""
     votes = Counter()
     for block in LINE_BLOCKS:
         src_lines = block["ru"] if lang == "ru" else block["en"]
@@ -744,8 +892,7 @@ def step_align_general(target_word, lang="ru"):
     return None, None
 
 def step_context_vote(target_word, lang="ru"):
-    """Х: голосование по контексту — если все остальные слова строки переводятся,
-    остаток перевода голосует за перевод целевого слова."""
+    """Х: голосование по контексту."""
     votes = Counter()
     for block in LINE_BLOCKS:
         src_lines = block["ru"] if lang == "ru" else block["en"]
@@ -772,8 +919,6 @@ def step_context_vote(target_word, lang="ru"):
         return votes.most_common(1)[0][0], "Х: Голосование по контексту"
     return None, None
 
-# НОВОЕ: два конвейера. CORE — «честный» перевод без угадываний,
-# его же используют исправление опечаток и поиск по корню (чтобы не зациклиться).
 CORE_STEPS = [step_a, step_v, step_g, step_d, step_ngram]
 FULL_STEPS = CORE_STEPS + [
     step_variants,        # Н
@@ -812,7 +957,7 @@ def _core_translate(word, primary_lang):
 def _translate_one_word(word, primary_lang):
     return _run_steps(word, primary_lang, FULL_STEPS)
 
-def translate_logic(query):
+def translate_logic(query, gender=None):
     raw = query.strip()
     if not raw:
         return {"translation": "", "source": ""}
@@ -824,21 +969,30 @@ def translate_logic(query):
     lang = detect_lang(raw)
     other_lang = "en" if lang == "ru" else "ru"
 
-    # A: целая фраза
     for try_lang in (lang, other_lang):
         res, src = step_a(raw, try_lang)
         if res:
-            return {"translation": clean_translation(res), "source": src}
+            final = clean_translation(res)
+            final = apply_grammar(final)
+            final, gform = apply_gender(final, gender)
+            out = {"translation": final, "source": src}
+            if gform:
+                out["gender_applied"] = gform
+            return out
 
-    # Б: разложение по фразам
     words = q_clean.split()
     if len(words) > 1:
         for try_lang in (lang, other_lang):
             res, src = step_b(q_clean, try_lang)
             if res:
-                return {"translation": clean_translation(res), "source": src}
+                final = clean_translation(res)
+                final = apply_grammar(final)
+                final, gform = apply_gender(final, gender)
+                out = {"translation": final, "source": src}
+                if gform:
+                    out["gender_applied"] = gform
+                return out
 
-    # Пословно
     final_words = []
     sources_used = set()
 
@@ -854,7 +1008,6 @@ def translate_logic(query):
     warning = None
     corrected = None
 
-    # НОВОЕ: собираем исправления (опечатки, раскладка, корни) для показа в интерфейсе
     fixes = []
     for s in sources_used:
         m = re.search(r"(\S+)\s*→\s*(\S+)", s)
@@ -869,12 +1022,18 @@ def translate_logic(query):
     elif not warning and sources_used == {"Не найдено"}:
         warning = "Перевод не найден."
 
-    return {
-        "translation": clean_translation(" ".join(final_words)),
+    result_text = apply_grammar(" ".join(final_words))
+    result_text, gform = apply_gender(result_text, gender)
+
+    out = {
+        "translation": clean_translation(result_text),
         "source": " + ".join(sources_used),
         "warning": warning,
         "corrected": corrected,
     }
+    if gform:
+        out["gender_applied"] = gform
+    return out
 
 @app.route("/")
 def index():
@@ -889,7 +1048,39 @@ def translate():
             "warning": "База не загрузилась.",
         })
     data = request.get_json(silent=True) or {}
-    return jsonify(translate_logic(data.get("word", "")))
+    gender = data.get("gender")
+    if gender not in ("male", "female"):
+        gender = None
+    return jsonify(translate_logic(data.get("word", ""), gender))
+
+@app.route("/api/debug")
+def debug():
+    word = clean_text(request.args.get("word", "бел"))
+    stems = {}
+    for cut in range(len(word), 2, -1):
+        s = word[:cut]
+        if s in STEM_INDEX:
+            stems[s] = STEM_INDEX[s]
+    return jsonify({
+        "IS_LOADED": IS_LOADED,
+        "блоков_корпуса": len(LINE_BLOCKS),
+        "словарь_фраз_ru": len(PHRASE_DICT),
+        "словарь_слов_ru": len(STRICT_DICT),
+        "слов_из_фраз": len(PHRASE_WORD_DICT),
+        "словарь_фраз_en": len(EN_PHRASE_DICT),
+        "словарь_слов_en": len(EN_STRICT_DICT),
+        "словарь_Python": len(PY_DICT),
+        "known_ru": len(KNOWN_WORDS["ru"]),
+        "known_en": len(KNOWN_WORDS["en"]),
+        "индекс_корней": len(STEM_INDEX),
+        "правил_грамматики": len(GRAMMAR_RULES),
+        "запрошенное_слово": word,
+        "есть_в_PHRASE_DICT": word in PHRASE_DICT,
+        "есть_в_STRICT_DICT": word in STRICT_DICT,
+        "есть_в_словах_из_фраз": word in PHRASE_WORD_DICT,
+        "есть_в_PY_DICT": word in PY_DICT,
+        "корни_найдены": stems,
+    })
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
