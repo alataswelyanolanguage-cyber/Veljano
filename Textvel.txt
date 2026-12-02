@@ -442,3 +442,13 @@ Engl:
 ru: пишу, пишешь, пишет, писал, ты писал, я писал, ручка, карандаш, растрескавшейся, на земле
 Vel: kulliwï, kulliwu, kulliwe, kulliwen, tü kulliwun, Ï kulliwïn, kullï, arkullï, treskwa, ön jugjölö
 Engl: I’m writing, you’re writing, he’s writing, I wrote, you wrote, I wrote, pen, pencil, cracked, on the ground.
+
+65)
+ru: мама, коч
+Vel: mamma, kochbrat
+Engl: mamy
+
+66) 
+ru: Строить
+Vel: Djomwo
+Engl: Build
