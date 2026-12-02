@@ -479,3 +479,7 @@ Engl: I take
 ru: дать мне
 Vel: ïblejghwo ïnwo
 Engl: Give me
+73) 
+ru: вижить
+Vel: vïzzwï
+Engl: See
