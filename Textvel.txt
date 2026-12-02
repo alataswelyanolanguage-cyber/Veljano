@@ -452,3 +452,13 @@ Engl: mamy
 ru: Строить
 Vel: Djomwo
 Engl: Build
+
+67) 
+ru: дать
+Vel: ïblejghwo
+Engl: To give
+
+68) 
+ru: довать 
+Vel: ïblejghwo
+Engl: To give
