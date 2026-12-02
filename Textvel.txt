@@ -480,11 +480,11 @@ ru: дать мне
 Vel: ïblejghwo ïnwo
 Engl: Give me
 73) 
-ru: вижить, писать 
-Vel: vïzzwï, kulliwo
-Engl: See, Write
+ru: вижить, писать, видить, видеть
+Vel: vïzzwï, kulliwo, vïzzwï, vïzzwï
+Engl: See, Write, See, see
 
 74) 
-ru: говорить 
-Vel: plyklwï
-Engl: speek
+ru: говорить, я вижу, я вижу тебя 
+Vel: plyklwï, Ï vïzzwï, Ï vïzzwï twï
+Engl: speek, I See, I See you
