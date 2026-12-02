@@ -405,3 +405,11 @@ ru: Солнце это звезда, она видит и знает это
 Vel: Stojlo ejz'll jïmëtra, se vïzzwe baj wajzzwe ejzwï 
 Engl: The Sun is a star; it sees and knows this
 
+56) 
+ru: я смотрю на тебя
+Vel: Ï ojwïs twï
+Engl: I’m looking at you
+57) 
+ru: на 
+Vel: ön
+Engl: on 
