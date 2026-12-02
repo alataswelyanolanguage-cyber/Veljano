@@ -385,4 +385,23 @@ ru: Я пью. Ты пьёш. Пить. Дверь. Новый
 Vel: Ï blümwï. Tü blümwi. Blümwo. Düir. Najwa
 Engl: I’m drinking. You’re drinking. Drink. Door. New
 
+52) 
+ru: мой, Ïm
+Vel: Ïm, мой
+Engl: My, mein
+
+53)
+ru: пол, я вижу падеж
+Vel: lenô, Ï vïzzwï peĉynwï
+Engl: Paul, I see the case
+
+54) 
+ru: шестьдесят семь, 67, ты меня знаешь, но любишь, а он видит и говорит
+Vel: sejzlïhi zïivzs, sejzlïhi zïivzs, tü ïnwï wajzzwu, abön lajdwi, aj hï vïzzwe baj plyklwe
+Engl: Six sehen, 67, You know me, but you love me, and he sees and says
+
+55) 
+ru: Солнце это звезда, она видит и знает это
+Vel: Stojlo ejz'll jïmëtra, se vïzzwe baj wajzzwe ejzwï 
+Engl: The Sun is a star; it sees and knows this
 
