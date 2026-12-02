@@ -421,3 +421,20 @@ Engl: By name
 ru: бел снег, сер лёд
 Vel: wajswa ŝnïi, grïinwa wajmtŝïi 
 Engl: White snow, Gray ice
+60) 
+ru: Вэльянский вики
+Vel: https://veljano.onrender.com/
+Engl: Welyano Viky 
+
+61) 
+ru: фаш
+Vel: Мы не предоставляем перевод для отдельных слов этой категории
+Engl: 
+62) 
+ru: нацизм
+Vel: Мы не предоставляем перевод для отдельных слов этой категории
+Engl: 
+63) 
+ru: Фашизм 
+Vel: Мы не предоставляем перевод для отдельных слов этой категории
+Engl: 
