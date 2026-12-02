@@ -16,51 +16,94 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v8.6 RU/EN)</title>
+<title>Нейро-переводчик Veljano AI (v8.7 RU/EN)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; }
   .wrap { width: 100%; max-width: 600px; }
-  .card { background: #fff; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
-  input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; }
+  .card { background: #fff; padding: 28px; border-radius: 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+  h2 { margin-top: 0; color: #333; font-size: 20px; }
+  input { width: 100%; padding: 14px; margin-bottom: 15px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; outline: none; transition: border-color .15s; }
   input:focus { border-color: #667eea; }
-  button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; }
+  button { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: bold; margin-bottom: 10px; transition: opacity .15s; }
+  button:hover { opacity: 0.9; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip { font-size: 13px; padding: 6px 12px; background: #f0f1ff; color: #5a5fd6; border-radius: 20px; cursor: pointer; user-select: none; transition: background .15s; }
+  .chip:hover { background: #e0e2ff; }
   .result { margin-top: 15px; padding: 15px; background: #f7f8ff; border-radius: 10px; display: none; line-height: 1.5; }
   .result.show { display: block; }
-  .word { font-size: 22px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px;}
+  .word { font-size: 22px; font-weight: bold; color: #764ba2; white-space: pre-wrap; margin-bottom: 5px; }
+  .fixed-badge { display: inline-block; font-size: 12px; font-weight: bold; color: #059669; background: #ecfdf5; border-left: 4px solid #10b981; padding: 6px 10px; border-radius: 4px; margin-top: 8px; }
   .warning { color: #d97706; font-size: 13px; font-weight: bold; margin-top: 8px; padding: 8px; background: #fffbeb; border-left: 4px solid #d97706; border-radius: 4px;}
   .source { font-size: 12px; color: #888; margin-top: 5px; font-style: italic; }
+  .copy { margin-top: 10px; width: auto; padding: 8px 16px; font-size: 13px; background: #764ba2; }
+  .history { margin-top: 20px; border-top: 1px solid #eee; padding-top: 12px; display: none; }
+  .history.show { display: block; }
+  .history h4 { margin: 0 0 8px; font-size: 13px; color: #666; }
+  .hitem { font-size: 13px; padding: 6px 0; color: #444; border-bottom: 1px dashed #eee; cursor: pointer; }
+  .hitem:hover { color: #764ba2; }
+  .hitem b { color: #764ba2; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card">
-    <h2 style="margin-top:0; color:#333;">Переводчик v8.6 (RU/EN → Veljano)</h2>
+    <h2>Переводчик v8.7 (RU/EN → Veljano)</h2>
     <input type="text" id="word" placeholder="Введите текст (рус / англ)..." onkeypress="if(event.key==='Enter') doTranslate()">
     <button onclick="doTranslate()">Перевести</button>
+    <div class="examples">
+      <span class="chip" onclick="setEx('привет')">привет</span>
+      <span class="chip" onclick="setEx('красивый дом')">красивый дом</span>
+      <span class="chip" onclick="setEx('привит')">привит (опечатка)</span>
+      <span class="chip" onclick="setEx('ghbdtn')">ghbdtn (раскладка)</span>
+    </div>
     <div class="result" id="result"></div>
+    <div class="history" id="history"><h4>Последние переводы</h4><div id="hlist"></div></div>
   </div>
 </div>
 <script>
+  const history = [];
+  function setEx(t) { document.getElementById('word').value = t; doTranslate(); }
+
   async function doTranslate() {
     const w = document.getElementById('word').value;
     if(!w.trim()) return;
     const res = document.getElementById('result');
     res.className = 'result show';
     res.innerHTML = 'Глубокий анализ...';
-    
+
     try {
       const r = await fetch('/api/translate', {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({word: w})
       });
       const d = await r.json();
       let html = `<div class="word">${d.translation}</div>`;
+      if (d.corrected) html += `<div class="fixed-badge">✓ Исправлено: ${d.corrected}</div>`;
       if (d.warning) html += `<div class="warning">⚠️ ${d.warning}</div>`;
       html += `<div class="source">Источник: ${d.source}</div>`;
+      html += `<button class="copy" onclick="copyResult(this)">Копировать</button>`;
       res.innerHTML = html;
+      addHistory(w.trim(), d.translation);
     } catch (err) {
       res.innerHTML = `<div style="color:red;">Сбой: ${err.message}</div>`;
     }
+  }
+
+  function copyResult(btn) {
+    const text = btn.parentElement.querySelector('.word').textContent;
+    navigator.clipboard.writeText(text);
+    btn.textContent = 'Скопировано ✓';
+    setTimeout(() => { btn.textContent = 'Копировать'; }, 1500);
+  }
+
+  function addHistory(q, t) {
+    history.unshift({q, t});
+    if (history.length > 5) history.pop();
+    const box = document.getElementById('history');
+    box.className = 'history show';
+    document.getElementById('hlist').innerHTML = history.map(
+      h => `<div class="hitem" onclick="setEx('${h.q.replace(/'/g, "\\'")}')">${h.q} → <b>${h.t}</b></div>`
+    ).join('');
   }
 </script>
 </body>
@@ -75,6 +118,9 @@ EN_STRICT_DICT = {}                       # EN -> VEL (1:1)
 LINE_BLOCKS = []                          # [{ru:[], en:[], vel:[]}]
 GENERATED_NGRAMS = defaultdict(Counter)   # RU n-граммы -> VEL
 EN_NGRAMS = defaultdict(Counter)          # EN n-граммы -> VEL
+
+# НОВОЕ: известные слова корпуса — для исправления опечаток, поиска по корню и раскладки
+KNOWN_WORDS = {"ru": set(), "en": set()}
 
 def clean_text(text):
     text = text.lower().replace('ё', 'е')
@@ -171,6 +217,12 @@ def train_engine():
             for block in blocks:
                 vel = block["vel"]
 
+                # НОВОЕ: копим словарь известных слов для опечаток/корней
+                for line in block["ru"]:
+                    KNOWN_WORDS["ru"].update(tokenize(line))
+                for line in block["en"]:
+                    KNOWN_WORDS["en"].update(tokenize(line))
+
                 # RU → VEL
                 for r_line, v_line in zip(block["ru"], vel):
                     c_r = clean_text(r_line)
@@ -223,12 +275,107 @@ def get_python_dict():
 
 PY_DICT = get_python_dict()
 
+# НОВОЕ: слова из PY_DICT тоже считаем известными
+KNOWN_WORDS["ru"].update(PY_DICT.keys())
+
 def detect_lang(text):
     if re.search(r"[а-яА-ЯёЁ]", text):
         return "ru"
     if re.search(r"[a-zA-Z]", text):
         return "en"
     return "ru"
+
+# ─────────────────────────── НОВОЕ: ИСПРАВЛЕНИЕ ОПЕЧАТОК И РАСКЛАДКИ ───────────────────────────
+
+# Латиница → кириллица (введено в английской раскладке)
+LAYOUT_MAP = str.maketrans(
+    "qwertyuiop[]asdfghjkl;'zxcvbnm,./",
+    "йцукенгшщзхъфывапролджэячсмитьбю."
+)
+
+# Русские окончания для поиска по корню (от длинных к коротким)
+RU_ENDINGS = (
+    "ами", "ями", "ого", "ому", "ыми", "ими", "ешь", "ете", "ишь", "ите",
+    "ая", "яя", "ое", "ее", "ые", "ие", "ой", "ый", "ий", "ем", "ом",
+    "ам", "ах", "ов", "ев", "ей", "ия", "ью", "ть", "ся", "сь",
+    "ла", "ло", "ли", "ы", "и", "а", "я", "о", "е", "у", "ю", "ь", "й"
+)
+
+def step_typo(target_word, lang="ru"):
+    """К: исправление опечатки — находим ближайшее известное слово и переводим его."""
+    if len(target_word) < 3:
+        return None, None
+    known = KNOWN_WORDS[lang]
+    limit = 1 if len(target_word) <= 5 else 2
+    best, best_d = None, None
+    for kw in known:
+        if abs(len(kw) - len(target_word)) > 2:
+            continue
+        d = levenshtein_distance(target_word, kw)
+        if d == 0 or d > limit:
+            continue
+        if best is None or d < best_d or (d == best_d and len(kw) > len(best)):
+            best, best_d = kw, d
+    if best:
+        res, _ = _core_translate(best, lang)
+        if res:
+            return res, f"К: Исправление опечатки ({target_word} → {best})"
+    return None, None
+
+def step_layout(target_word, lang="ru"):
+    """Л: слово набрано не в той раскладке — переключаем и переводим."""
+    fixed = target_word.translate(LAYOUT_MAP)
+    if fixed == target_word or not re.search(r"[а-яё]", fixed):
+        return None, None
+    res, _ = _core_translate(fixed, lang)
+    if res:
+        return res, f"Л: Исправление раскладки ({target_word} → {fixed})"
+    return None, None
+
+def step_root(target_word, lang="ru"):
+    """И: поиск по корню.
+    1) У запроса отрезаем окончания: 'красивый' → 'красив'.
+    2) Запрос — корень известного слова: 'красив' → 'красивый'."""
+    if len(target_word) < 4:
+        return None, None
+
+    # 1) Отсекаем окончания у запроса, от самых длинных к коротким
+    for ending in RU_ENDINGS:
+        if target_word.endswith(ending) and len(target_word) - len(ending) >= 4:
+            stem = target_word[:-len(ending)]
+            res, _ = step_a(stem, lang)
+            if res:
+                return res, f"И: Поиск по корню ({target_word} → {stem})"
+    # запасной путь — просто отрезаем по одному символу
+    for cut in range(len(target_word) - 1, 3, -1):
+        stem = target_word[:cut]
+        res, _ = step_a(stem, lang)
+        if res:
+            return res, f"И: Поиск по корню ({target_word} → {stem})"
+
+    # 2) Запрос — корень более длинного известного слова
+    known = KNOWN_WORDS[lang]
+    cands = [k for k in known if k.startswith(target_word) and len(k) > len(target_word) + 1]
+    cands.sort(key=len)
+    for c in cands[:5]:
+        res, _ = _core_translate(c, lang)
+        if res:
+            return res, f"И: Поиск по корню ({target_word} → {c})"
+    return None, None
+
+def step_split(target_word, lang="ru"):
+    """М: сложное слово из двух известных: 'veljanodom' → veljano + dom."""
+    if len(target_word) < 6:
+        return None, None
+    known = KNOWN_WORDS[lang]
+    for i in range(3, len(target_word) - 2):
+        left, right = target_word[:i], target_word[i:]
+        if left in known and right in known:
+            res_l, _ = _core_translate(left, lang)
+            res_r, _ = _core_translate(right, lang)
+            if res_l and res_r:
+                return f"{res_l} {res_r}", f"М: Разбор сложного слова ({left}+{right})"
+    return None, None
 
 # ─────────────────────────── ШАГИ ───────────────────────────
 def step_a(query, lang="ru"):
@@ -331,7 +478,7 @@ def step_d(target_word, lang="ru"):
     return None, None
 
 def step_ngram(target_word, lang="ru"):
-    """Ж: подбор по n-граммам (ранее не использовались)."""
+    """Ж: подбор по n-граммам."""
     ng = GENERATED_NGRAMS if lang == "ru" else EN_NGRAMS
     candidates = Counter()
     for ngram, trans_counts in ng.items():
@@ -383,12 +530,15 @@ def step_e(target_word, lang="ru"):
         return best_match, "Е: Поиск по похожести (Левенштейн)"
     return None, None
 
-STEPS = [step_a, step_v, step_g, step_d, step_ngram, step_stem, step_e]
+# НОВОЕ: два конвейера. CORE — «честный» перевод без угадываний,
+# его же используют исправление опечаток и поиск по корню (чтобы не зациклиться).
+CORE_STEPS = [step_a, step_v, step_g, step_d, step_ngram]
+FULL_STEPS = CORE_STEPS + [step_typo, step_layout, step_root, step_split, step_stem, step_e]
 
-def _translate_one_word(word, primary_lang):
+def _run_steps(word, primary_lang, steps):
     other_lang = "en" if primary_lang == "ru" else "ru"
     for try_lang in (primary_lang, other_lang):
-        for step in STEPS:
+        for step in steps:
             try:
                 res, src = step(word, try_lang)
             except Exception:
@@ -396,6 +546,12 @@ def _translate_one_word(word, primary_lang):
             if res:
                 return clean_translation(res), src
     return None, None
+
+def _core_translate(word, primary_lang):
+    return _run_steps(word, primary_lang, CORE_STEPS)
+
+def _translate_one_word(word, primary_lang):
+    return _run_steps(word, primary_lang, FULL_STEPS)
 
 def translate_logic(query):
     raw = query.strip()
@@ -437,15 +593,28 @@ def translate_logic(query):
             sources_used.add("Не найдено")
 
     warning = None
-    if "Е: Поиск по похожести (Левенштейн)" in sources_used:
+    corrected = None
+
+    # НОВОЕ: собираем исправления (опечатки, раскладка, корни) для показа в интерфейсе
+    fixes = []
+    for s in sources_used:
+        m = re.search(r"(\S+)\s*→\s*(\S+)", s)
+        if m:
+            fixes.append(f"{m.group(1)} → {m.group(2)}")
+    if fixes:
+        corrected = ", ".join(fixes)
+        warning = "В слове найдена опечатка или корень — переведено по исправленному варианту."
+
+    if not warning and "Е: Поиск по похожести (Левенштейн)" in sources_used:
         warning = "Слово переведено по буквенному сходству."
-    elif sources_used == {"Не найдено"}:
+    elif not warning and sources_used == {"Не найдено"}:
         warning = "Перевод не найден."
 
     return {
         "translation": clean_translation(" ".join(final_words)),
         "source": " + ".join(sources_used),
         "warning": warning,
+        "corrected": corrected,
     }
 
 @app.route("/")
