@@ -475,3 +475,7 @@ Engl: takes
 ru: беру
 Vel: ïblejghwï
 Engl: I take
+72) 
+ru: дать мне
+Vel: ïblejghwo ïnwo
+Engl: Give me
