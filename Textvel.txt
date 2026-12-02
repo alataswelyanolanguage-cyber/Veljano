@@ -418,6 +418,7 @@ ru: по имени
 Vel: aljaï de 
 Engl: By name
 59) 
-ru: белый снег
-Vel: wajswa ŝnïi
-Engl: White snow
+ru: белый снег, серый лёд
+Vel: wajswa ŝnïi, grïinwa wajmtŝïi 
+Engl: White snow, Gray ice
+60) 
