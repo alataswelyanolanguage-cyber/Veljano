@@ -421,4 +421,3 @@ Engl: By name
 ru: белый снег, серый лёд
 Vel: wajswa ŝnïi, grïinwa wajmtŝïi 
 Engl: White snow, Gray ice
-60) 
