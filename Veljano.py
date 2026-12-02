@@ -9,8 +9,6 @@ app = Flask(__name__)
 CORPUS_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Textvel.txt",
 ]
-
-# Файл грамматики
 GRAMMAR_URLS = [
     "https://raw.githubusercontent.com/alataswelyanolanguage-cyber/Veljano/master/Velgrammar",
 ]
@@ -21,7 +19,7 @@ HTML = r"""
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Нейро-переводчик Veljano AI (v9.2 RU/EN)</title>
+<title>Нейро-переводчик Veljano AI (v9.3 RU/EN)</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; min-height: 100vh; display: flex; justify-content: center; padding: 20px; margin: 0; transition: background .3s; }
@@ -76,7 +74,7 @@ HTML = r"""
 <div class="wrap">
   <div class="card">
     <div class="head">
-      <h2>Переводчик v9.2 (RU/EN → Veljano)</h2>
+      <h2>Переводчик v9.3 (RU/EN → Veljano)</h2>
       <button class="profile-btn" onclick="openProfile()" title="Профиль">
         <svg viewBox="0 0 24 24"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
       </button>
@@ -178,24 +176,37 @@ HTML = r"""
 """
 
 # ─────────────────────────── БАЗА ЗНАНИЙ ───────────────────────────
-PHRASE_DICT = {}                          # RU -> VEL (фраза)
-STRICT_DICT = {}                          # RU -> VEL (1:1)
-EN_PHRASE_DICT = {}                       # EN -> VEL (фраза)
-EN_STRICT_DICT = {}                       # EN -> VEL (1:1)
-PHRASE_WORD_DICT = {}                     # слова, извлечённые из фраз («бел снег» -> «бел», «снег»)
-LINE_BLOCKS = []                          # [{ru:[], en:[], vel:[]}]
-GENERATED_NGRAMS = defaultdict(Counter)   # RU n-граммы -> VEL
-EN_NGRAMS = defaultdict(Counter)          # EN n-граммы -> VEL
+PHRASE_DICT = {}
+STRICT_DICT = {}
+EN_PHRASE_DICT = {}
+EN_STRICT_DICT = {}
+PHRASE_WORD_DICT = {}
+LINE_BLOCKS = []
+GENERATED_NGRAMS = defaultdict(Counter)
+EN_NGRAMS = defaultdict(Counter)
 
 KNOWN_WORDS = {"ru": set(), "en": set()}
-STEM_INDEX = {}                           # корень -> перевод (строится из всех словарей)
+STEM_INDEX = {}
 
-# ГРАММАТИКА: правила спряжения, суффиксы инфинитива и простые замены
-GRAMMAR_CONJ = {}                         # лицо -> (окончания, буква Veljano)
+GRAMMAR_CONJ = {
+    "1": (("ю", "у", "ем", "им"), "ï"),
+    "2": (("ешь", "ишь", "ете", "ите"), "u"),
+    "3": (("ет", "ит", "ут", "ют", "ат", "ят"), "e"),
+}
 GRAMMAR_INF_SUFFIXES = ["ть", "ти", "чь", "т"]
-GRAMMAR_RULES = {}                        # простые замены слов
+GRAMMAR_RULES = {}
+GRAMMAR_PLURAL_NOSUBJ = "z"
+GRAMMAR_PAST = {("sg", "imp"): "n", ("sg", "perf"): "ns",
+                ("pl", "imp"): "nz", ("pl", "perf"): "nsyz"}
+GRAMMAR_FUT = {("sg", "imp"): "jü", ("sg", "perf"): "j",
+               ("pl", "imp"): "jüz", ("pl", "perf"): "jz"}
+GRAMMAR_NEG = "ajn"
+GRAMMAR_COPULA = {"1": "wïllwï", "2": "wïllwu", "3": "wïllwe"}
 
-# Русские окончания (объявляем заранее — нужны и индексу корней, и шагам)
+TRASH_SKIPPED = 0
+# Veljano пишется латиницей (с ï): кириллица или ссылка в колонке Vel — мусор
+TRASH_RE = re.compile(r"[а-яё]|http", re.IGNORECASE)
+
 RU_ENDINGS = (
     "ами", "ями", "ого", "ому", "ыми", "ими", "ешь", "ете", "ишь", "ите",
     "ая", "яя", "ое", "ее", "ые", "ие", "ой", "ый", "ий", "ем", "ом",
@@ -211,7 +222,6 @@ def tokenize(text):
     return re.findall(r"[\w'’]+", text.lower())
 
 def strip_lang_label(text):
-    """Убирает ярлыки языков из результата: 'Vel:', 'Engl:', 'En:', 'Ru:', 'Рус:'."""
     if not text:
         return text
     text = re.sub(
@@ -242,13 +252,13 @@ def levenshtein_distance(s1, s2):
     return previous_row[-1]
 
 def parse_corpus_lines(text):
+    global TRASH_SKIPPED
     blocks = []
     parts = re.split(r"^\s*(\d+)\)\s*$", text, flags=re.MULTILINE)
     for i in range(1, len(parts), 2):
         block_text = parts[i + 1]
         ru_lines, en_lines, vel_lines = [], [], []
         current_lang = None
-
         for line in block_text.splitlines():
             line = line.strip()
             if not line:
@@ -265,8 +275,11 @@ def parse_corpus_lines(text):
                     ru_lines.append(content)
                 elif label in ("vel", "velj", "veljano"):
                     current_lang = "vel"
+                    if TRASH_RE.search(content):
+                        TRASH_SKIPPED += 1
+                        continue
                     vel_lines.append(content)
-                else:  # engl / eng / en / english
+                else:
                     current_lang = "en"
                     en_lines.append(content)
             else:
@@ -276,16 +289,13 @@ def parse_corpus_lines(text):
                     vel_lines[-1] += " " + line
                 elif current_lang == "en" and en_lines:
                     en_lines[-1] += " " + line
-
         ru_lines = [strip_lang_label(x) for x in ru_lines if x.strip()]
         en_lines = [strip_lang_label(x) for x in en_lines if x.strip()]
         vel_lines = [strip_lang_label(x) for x in vel_lines if x.strip()]
-
         if vel_lines and (ru_lines or en_lines):
             blocks.append({"ru": ru_lines, "en": en_lines, "vel": vel_lines})
     return blocks
 
-# Разбор словарных строк вида "бел = ..." / "бел — ..." / "бел - ..."
 _DICT_SEP_RE = re.compile(r"^(.{1,60}?)\s*(?:=|—|–|\s-\s)\s*(.+)$")
 
 def add_dict_entry(left, right):
@@ -293,7 +303,7 @@ def add_dict_entry(left, right):
     if not left_clean:
         return
     right = strip_lang_label(right.strip())
-    if not right:
+    if not right or TRASH_RE.search(right):
         return
     lang = "ru" if re.search(r"[а-яё]", left_clean) else "en"
     pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
@@ -320,7 +330,6 @@ def parse_dict_lines(text):
         add_dict_entry(left, right)
 
 def build_phrase_word_dict():
-    """Из каждой фразы 'бел снег = X Y' извлекаем слова: 'бел' -> X, 'снег' -> Y."""
     for pd, lang in ((PHRASE_DICT, "ru"), (EN_PHRASE_DICT, "en")):
         for key, val in pd.items():
             k_words = tokenize(key)
@@ -349,10 +358,9 @@ def train_engine():
                 for line in block["en"]:
                     KNOWN_WORDS["en"].update(tokenize(line))
 
-                # RU → VEL
                 for r_line, v_line in zip(block["ru"], vel):
                     c_r = clean_text(r_line)
-                    if not c_r:
+                    if not c_r or TRASH_RE.search(v_line):
                         continue
                     PHRASE_DICT[c_r] = v_line
                     r_words = tokenize(r_line)
@@ -364,12 +372,13 @@ def train_engine():
                             r_chunk = " ".join(r_words[i:i + n])
                             if i + n <= len(v_words):
                                 v_chunk = " ".join(v_words[i:i + n])
+                                if TRASH_RE.search(v_chunk):
+                                    continue
                                 GENERATED_NGRAMS[r_chunk][v_chunk] += 1
 
-                # EN → VEL
                 for e_line, v_line in zip(block["en"], vel):
                     c_e = clean_text(e_line)
-                    if not c_e:
+                    if not c_e or TRASH_RE.search(v_line):
                         continue
                     EN_PHRASE_DICT[c_e] = v_line
                     e_words = tokenize(e_line)
@@ -381,6 +390,8 @@ def train_engine():
                             e_chunk = " ".join(e_words[i:i + n])
                             if i + n <= len(v_words):
                                 v_chunk = " ".join(v_words[i:i + n])
+                                if TRASH_RE.search(v_chunk):
+                                    continue
                                 EN_NGRAMS[e_chunk][v_chunk] += 1
 
             parse_dict_lines(text)
@@ -391,43 +402,75 @@ def train_engine():
 
 IS_LOADED = train_engine()
 
-# ─────────────────────────── ГРАММАТИКА ───────────────────────────
+def _split_rule(line):
+    for sep in (":", "→", "->", "=>"):
+        if sep in line:
+            l, r = line.split(sep, 1)
+            return l.strip(), r.strip()
+    return None, None
+
 def parse_grammar(text):
-    """Парсер Velgrammar: правила спряжения CONJ, суффиксы INF и простые замены."""
+    global GRAMMAR_PLURAL_NOSUBJ, GRAMMAR_NEG
     rules = 0
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or line.startswith("//"):
             continue
+        left, right = _split_rule(line)
+        if not left or not right:
+            continue
+        u = left.upper().replace("Ё", "Е")
 
-        # CONJ 1: ю, у → ï
-        m = re.match(r"^CONJ\s*([123])\s*[:=]\s*(.+?)\s*(?:->|→|=>)\s*(\S+)$",
-                     line, re.IGNORECASE)
+        m = re.match(r"^CONJ\s*([123])$", u)
         if m:
-            person = m.group(1)
-            endings = tuple(e.strip().lower() for e in re.split(r"[,;]+", m.group(2)) if e.strip())
-            letter = m.group(3).strip()
-            if endings and letter:
-                GRAMMAR_CONJ[person] = (endings, letter)
-                rules += 1
+            lm = re.match(r"(.+?)\s*(?:->|→|=>)\s*(\S+)\s*$", right)
+            if lm:
+                person = m.group(1)
+                endings = tuple(
+                    e.strip().lower().replace("ё", "е")
+                    for e in re.split(r"[,;]+", lm.group(1)) if e.strip()
+                )
+                letter = lm.group(2).strip()
+                if endings and letter:
+                    GRAMMAR_CONJ[person] = (endings, letter)
+                    rules += 1
             continue
 
-        # INF: ть, ти, чь, т
-        m = re.match(r"^INF\s*[:=]\s*(.+)$", line, re.IGNORECASE)
-        if m:
-            sufs = [e.strip().lower() for e in re.split(r"[,;]+", m.group(1)) if e.strip()]
+        if u.startswith("INF"):
+            sufs = [e.strip().lower().replace("ё", "е")
+                    for e in re.split(r"[,;]+", right) if e.strip()]
             if sufs:
                 GRAMMAR_INF_SUFFIXES[:] = sufs
                 rules += 1
             continue
 
-        # Простая замена целого слова (обратная совместимость): ma -> mj
-        m = re.match(r"^(.{1,60}?)\s*(?:->|→)\s*(.+)$", line)
+        if u.startswith("PAST") or u.startswith("FUT"):
+            is_pl = bool(re.search(r"\bPL\b|\bМН\b", u))
+            is_perf = bool(re.search(r"\bPERF\b|\bСОВ\b", u))
+            table = GRAMMAR_PAST if u.startswith("PAST") else GRAMMAR_FUT
+            table[("pl" if is_pl else "sg", "perf" if is_perf else "imp")] = right.strip()
+            rules += 1
+            continue
+
+        if u.startswith("PLURAL"):
+            GRAMMAR_PLURAL_NOSUBJ = right.strip()
+            rules += 1
+            continue
+
+        if u.startswith("NEG"):
+            GRAMMAR_NEG = right.strip()
+            rules += 1
+            continue
+
+        m = re.match(r"^COPULA\s*([123])$", u)
         if m:
-            left, right = m.group(1).strip(), m.group(2).strip()
-            if left and right and left != right:
-                GRAMMAR_RULES[left] = right
-                rules += 1
+            GRAMMAR_COPULA[m.group(1)] = right.strip()
+            rules += 1
+            continue
+
+        if left.lower() != right.lower():
+            GRAMMAR_RULES[left.lower()] = right.strip()
+            rules += 1
     return rules
 
 def load_grammar():
@@ -444,15 +487,11 @@ def load_grammar():
 
 GRAMMAR_LOADED = load_grammar()
 
-# Простые замены целыми словами
 def apply_grammar(text):
     if not GRAMMAR_RULES or not text:
         return text
-    tokens = text.split(" ")
-    out = [GRAMMAR_RULES.get(t, t) for t in tokens]
-    return " ".join(out)
+    return " ".join(GRAMMAR_RULES.get(t, t) for t in text.split(" "))
 
-# Замена последней o/ï в слове Veljano на букву лица
 def replace_inf_letter(vel_word, letter):
     idx = None
     for i, ch in enumerate(vel_word):
@@ -462,30 +501,165 @@ def replace_inf_letter(vel_word, letter):
         return None
     return vel_word[:idx] + letter + vel_word[idx + 1:]
 
-def step_conjugate(target_word, lang="ru"):
-    """Ч: грамматическое спряжение.
-    'делаю' не в словаре → окончание 'ю' = 1 лицо → основа 'дела' + 'ть' =
-    'делать' в словаре = djawo → последняя o заменяется на ï → djawï."""
-    if lang != "ru" or not GRAMMAR_CONJ or len(target_word) < 4:
-        return None, None
-    w = target_word
-    # возвратная частица -ся/-сь мешает разбору окончания — убираем её
+# ─────────────────────────── ГРАММАТИКА ПРЕДЛОЖЕНИЯ ───────────────────────────
+
+FUT_AUX = {"буду", "будешь", "будет", "будем", "будете", "будут"}
+FUT_AUX_PLURAL = {"будем", "будете", "будут"}
+SUBJ_PRONOUNS = {"я", "ты", "он", "она", "оно", "мы", "вы", "они"}
+
+PERF_PREFIXES = (
+    "взо", "воз", "вос", "недо", "обо", "ото", "подо", "предо",
+    "пере", "пред", "рас", "раз", "под", "про", "иза", "из",
+    "до", "за", "на", "об", "от", "по", "с", "со", "у", "вы", "вз", "о"
+)
+
+PAST_ENDINGS = ("лась", "лось", "лись", "ла", "ло", "ли", "л")
+PLURAL_CONJ_ENDINGS = ("ете", "ите", "ем", "им", "ут", "ют", "ат", "ят")
+
+_CONJ_ALL = []
+
+def build_conj_index():
+    global _CONJ_ALL
+    lst = []
+    for person, (endings, letter) in GRAMMAR_CONJ.items():
+        for e in endings:
+            lst.append((e, person, letter))
+    lst.sort(key=lambda t: len(t[0]), reverse=True)
+    _CONJ_ALL = lst
+
+build_conj_index()
+
+def classify_ru_verb(word):
+    w = word
     if w.endswith("ся") or w.endswith("сь"):
         w = w[:-2]
         if len(w) < 4:
-            return None, None
-    for person, (endings, letter) in GRAMMAR_CONJ.items():
-        for e in sorted(endings, key=len, reverse=True):
-            if w.endswith(e) and len(w) - len(e) >= 2:
-                stem = w[:-len(e)]
-                for suf in GRAMMAR_INF_SUFFIXES:
-                    cand = stem + suf
-                    res, _ = step_a(cand, lang)
-                    if res:
-                        new_vel = replace_inf_letter(res, letter)
-                        if new_vel:
-                            return new_vel, f"Ч: Спряжение ({target_word} → {cand}, {person} л.)"
-    return None, None
+            return None
+    for pe in PAST_ENDINGS:
+        if w.endswith(pe) and len(w) - len(pe) >= 2:
+            return {"tense": "past", "stem": w[:-len(pe)],
+                    "plural_form": pe in ("ли", "лись")}
+    for e, person, letter in _CONJ_ALL:
+        if w.endswith(e) and len(w) - len(e) >= 2:
+            return {"tense": "pres", "stem": w[:-len(e)], "person": person,
+                    "letter": letter, "plural_form": e in PLURAL_CONJ_ENDINGS}
+    return None
+
+def find_inf(stem):
+    for cand in [stem + suf for suf in GRAMMAR_INF_SUFFIXES]:
+        if cand in PHRASE_DICT:
+            perf = False
+            for p in PERF_PREFIXES:
+                if cand.startswith(p) and len(cand) > len(p) + 2:
+                    stripped = cand[len(p):]
+                    if any(stripped + suf in PHRASE_DICT for suf in GRAMMAR_INF_SUFFIXES):
+                        perf = True
+                    break
+            return cand, PHRASE_DICT[cand], perf
+    for p in PERF_PREFIXES:
+        if stem.startswith(p) and len(stem) > len(p) + 2:
+            sub = find_inf(stem[len(p):])
+            if sub:
+                return sub[0], sub[1], True
+    return None
+
+def translate_ru_sentence(words):
+    n = len(words)
+    verb_info = [classify_ru_verb(w) for w in words]
+
+    fut_imp = {}
+    for i, w in enumerate(words):
+        if w in FUT_AUX and i + 1 < n \
+                and any(words[i + 1].endswith(s) for s in GRAMMAR_INF_SUFFIXES):
+            fut_imp[i + 1] = w in FUT_AUX_PLURAL
+
+    def subject_before(i):
+        for w in words[:i]:
+            if w == "не" or w in FUT_AUX:
+                continue
+            return True
+        return False
+
+    items = []
+    for i, w in enumerate(words):
+        if i in fut_imp:
+            res, _ = step_a(w, "ru")
+            if res:
+                plural_aux = fut_imp[i]
+                nosub = not subject_before(i)
+                key = ("pl" if (plural_aux and nosub) else "sg", "imp")
+                vel = res + GRAMMAR_FUT.get(key, GRAMMAR_FUT[("sg", "imp")])
+                items.append({"ru": w, "vel": vel,
+                              "src": f"Ч3: Будущее ({w})", "is_verb": True})
+                continue
+        info = verb_info[i]
+        if info:
+            inf = find_inf(info["stem"])
+            if inf:
+                ru_inf, vel_inf, perf = inf
+                nosub = not subject_before(i)
+                if info["tense"] == "past":
+                    plural = info["plural_form"] and nosub
+                    key = ("pl" if plural else "sg", "perf" if perf else "imp")
+                    vel = vel_inf + GRAMMAR_PAST.get(key, GRAMMAR_PAST[("sg", "imp")])
+                    src = f"Ч2: Прошедшее ({ru_inf})"
+                    if plural:
+                        src += " + мн.ч."
+                else:
+                    if perf:
+                        plural = info["plural_form"] and nosub
+                        key = ("pl" if plural else "sg", "perf")
+                        vel = vel_inf + GRAMMAR_FUT.get(key, GRAMMAR_FUT[("sg", "perf")])
+                        src = f"Ч3: Будущее ({ru_inf})"
+                    else:
+                        vel = replace_inf_letter(vel_inf, info["letter"])
+                        src = f"Ч: Спряжение ({ru_inf}, {info['person']} л.)"
+                        if vel is None:
+                            vel = vel_inf
+                        if info["plural_form"] and nosub:
+                            vel += GRAMMAR_PLURAL_NOSUBJ
+                            src += " + мн.ч."
+                items.append({"ru": w, "vel": vel, "src": src, "is_verb": True})
+                continue
+        items.append({"ru": w, "vel": None, "src": None, "is_verb": False})
+
+    for idx, it in enumerate(items):
+        if it["ru"] == "не" and idx + 1 < len(items) and items[idx + 1]["is_verb"] \
+                and items[idx + 1]["vel"]:
+            it["skip"] = True
+            items[idx + 1]["vel"] = (GRAMMAR_NEG or "ajn") + items[idx + 1]["vel"]
+            items[idx + 1]["src"] = (items[idx + 1]["src"] or "") + " + Ч6: Отрицание"
+
+    has_verb = any(it["is_verb"] for it in items)
+    if not has_verb and n >= 2 and words[0] in SUBJ_PRONOUNS:
+        person = "1" if words[0] == "я" else "2" if words[0] == "ты" else "3"
+        cop = GRAMMAR_COPULA.get(person, GRAMMAR_COPULA["3"])
+        neg_cop = n > 1 and words[1] == "не"
+        if neg_cop:
+            cop = (GRAMMAR_NEG or "ajn") + cop
+            for it in items:
+                if it["ru"] == "не":
+                    it["skip"] = True
+                    break
+        items.insert(1, {"ru": "", "vel": cop, "src": "Ч5: Связка", "is_verb": False})
+
+    final = []
+    sources_used = set()
+    for it in items:
+        if it.get("skip"):
+            continue
+        if it["vel"]:
+            final.append(it["vel"])
+            sources_used.add(it["src"])
+        else:
+            translated, src = _translate_one_word(it["ru"], "ru")
+            if translated:
+                final.append(translated)
+                sources_used.add(src)
+            else:
+                final.append(it["ru"])
+                sources_used.add("Не найдено")
+    return final, sources_used
 
 # ─────────────────────────── ФОРМА ПО ПОЛУ ───────────────────────────
 _GENDER_BOUND_L = r"(?<![\wÏï])"
@@ -494,15 +668,11 @@ _GENDER_BOUND_R = r"(?![\wÏï])"
 def apply_gender(text, gender):
     if not text or gender not in ("male", "female"):
         return text, None
-    if gender == "male":
-        repl = "Ïj"
-    else:
-        repl = "Jï"
-    new_text = re.sub(
-        _GENDER_BOUND_L + r"[Ïï]" + _GENDER_BOUND_R,
-        repl, text
-    )
-    return new_text, repl
+    repl = "Ïj" if gender == "male" else "Jï"
+    new_text, cnt = re.subn(_GENDER_BOUND_L + r"[Ïï]" + _GENDER_BOUND_R, repl, text)
+    if cnt:
+        return new_text, repl
+    return text, None
 
 def get_python_dict():
     try:
@@ -526,9 +696,7 @@ def load_local_dict_files():
                 print(f"[NLP] Не удалось прочитать {fname}: {e}")
 
 load_local_dict_files()
-
 KNOWN_WORDS["ru"].update(PY_DICT.keys())
-
 build_phrase_word_dict()
 
 def build_stem_index():
@@ -553,10 +721,7 @@ def detect_lang(text):
         return "en"
     return "ru"
 
-# ─────────────────────────── СПРАВОЧНИКИ ДЛЯ ШАГОВ ───────────────────────────
-
 EN_ENDINGS = ("ing", "ies", "ed", "es", "est", "er", "ly", "s")
-
 RU_PREFIXES = ("под", "пере", "при", "про", "раз", "рас", "за", "на", "по", "вы", "до", "об", "от", "не", "с", "о", "у")
 EN_PREFIXES = ("over", "under", "dis", "mis", "un", "re")
 
@@ -701,7 +866,6 @@ def step_d(target_word, lang="ru"):
     return None, None
 
 def step_ngram(target_word, lang="ru"):
-    """Ж: подбор по n-граммам."""
     ng = GENERATED_NGRAMS if lang == "ru" else EN_NGRAMS
     candidates = Counter()
     for ngram, trans_counts in ng.items():
@@ -717,7 +881,6 @@ def step_ngram(target_word, lang="ru"):
     return None, None
 
 def step_stem(target_word, lang="ru"):
-    """З: корневой/префиксный поиск."""
     if len(target_word) < 4:
         return None, None
     sd = STRICT_DICT if lang == "ru" else EN_STRICT_DICT
@@ -753,8 +916,29 @@ def step_e(target_word, lang="ru"):
         return best_match, "Е: Поиск по похожести (Левенштейн)"
     return None, None
 
+def step_conjugate(target_word, lang="ru"):
+    """Ч: грамматическое спряжение. Порог снят до 3 букв: 'даю' тоже разбирается."""
+    if lang != "ru" or not GRAMMAR_CONJ or len(target_word) < 3:
+        return None, None
+    w = target_word
+    if w.endswith("ся") or w.endswith("сь"):
+        w = w[:-2]
+        if len(w) < 3:
+            return None, None
+    for person, (endings, letter) in GRAMMAR_CONJ.items():
+        for e in sorted(endings, key=len, reverse=True):
+            if w.endswith(e) and len(w) - len(e) >= 2:
+                stem = w[:-len(e)]
+                for suf in GRAMMAR_INF_SUFFIXES:
+                    cand = stem + suf
+                    res, _ = step_a(cand, lang)
+                    if res:
+                        new_vel = replace_inf_letter(res, letter)
+                        if new_vel:
+                            return new_vel, f"Ч: Спряжение ({target_word} → {cand}, {person} л.)"
+    return None, None
+
 def step_typo(target_word, lang="ru"):
-    """К: исправление опечатки."""
     if len(target_word) < 3:
         return None, None
     known = KNOWN_WORDS[lang]
@@ -775,7 +959,6 @@ def step_typo(target_word, lang="ru"):
     return None, None
 
 def step_keyboard(target_word, lang="ru"):
-    """С: опечатка мимо клавиши."""
     if len(target_word) < 3:
         return None, None
     known = KNOWN_WORDS[lang]
@@ -789,7 +972,6 @@ def step_keyboard(target_word, lang="ru"):
     return None, None
 
 def step_layout(target_word, lang="ru"):
-    """Л: слово набрано не в той раскладке."""
     fixed = target_word.translate(LAYOUT_MAP)
     if fixed == target_word or not re.search(r"[а-яё]", fixed):
         return None, None
@@ -799,7 +981,6 @@ def step_layout(target_word, lang="ru"):
     return None, None
 
 def step_translit(target_word, lang="ru"):
-    """Т: русское слово набрано латиницей (privet → привет)."""
     if lang != "ru" or not re.search(r"[a-z]", target_word):
         return None, None
     fixed = translit_to_ru(target_word)
@@ -812,10 +993,8 @@ def step_translit(target_word, lang="ru"):
     return None, None
 
 def step_root(target_word, lang="ru"):
-    """И: поиск по корню — сначала по индексу корней, потом обычные пути."""
     if len(target_word) < 3:
         return None, None
-
     for ending in RU_ENDINGS:
         if target_word.endswith(ending) and len(target_word) - len(ending) >= 3:
             stem = target_word[:-len(ending)]
@@ -825,7 +1004,6 @@ def step_root(target_word, lang="ru"):
         stem = target_word[:cut]
         if stem in STEM_INDEX:
             return STEM_INDEX[stem], f"И: Поиск по корню ({target_word} → {stem})"
-
     known = KNOWN_WORDS[lang]
     cands = [k for k in known if k.startswith(target_word) and len(k) > len(target_word) + 1]
     cands.sort(key=len)
@@ -836,7 +1014,6 @@ def step_root(target_word, lang="ru"):
     return None, None
 
 def step_variants(target_word, lang="ru"):
-    """Н: подбор формы слова."""
     if len(target_word) < 4:
         return None, None
     endings = RU_ENDINGS if lang == "ru" else EN_ENDINGS
@@ -856,7 +1033,6 @@ def step_variants(target_word, lang="ru"):
     return None, None
 
 def step_prefix(target_word, lang="ru"):
-    """О: отсечение приставки."""
     prefixes = RU_PREFIXES if lang == "ru" else EN_PREFIXES
     for p in prefixes:
         if target_word.startswith(p) and len(target_word) - len(p) >= 3:
@@ -868,7 +1044,6 @@ def step_prefix(target_word, lang="ru"):
     return None, None
 
 def step_en_endings(target_word, lang="ru"):
-    """П: английские окончания — beautifuls → beautiful, running → run."""
     if lang != "en":
         return None, None
     for e in EN_ENDINGS:
@@ -884,7 +1059,6 @@ def step_en_endings(target_word, lang="ru"):
     return None, None
 
 def step_double_letter(target_word, lang="ru"):
-    """Ц: удвоенные буквы — 'приивет' → 'привет'."""
     if len(target_word) < 3:
         return None, None
     fixed = re.sub(r"(.)\1+", r"\1", target_word)
@@ -897,7 +1071,6 @@ def step_double_letter(target_word, lang="ru"):
     return None, None
 
 def step_partial_dict(target_word, lang="ru"):
-    """У: поиск по подстроке."""
     if len(target_word) < 4:
         return None, None
     pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
@@ -912,7 +1085,6 @@ def step_partial_dict(target_word, lang="ru"):
     return None, None
 
 def step_fuzzy_phrase(target_word, lang="ru"):
-    """Р: нечёткий поиск по фразам."""
     if len(target_word) < 4:
         return None, None
     pd = PHRASE_DICT if lang == "ru" else EN_PHRASE_DICT
@@ -925,11 +1097,10 @@ def step_fuzzy_phrase(target_word, lang="ru"):
         if d <= limit and (best is None or d < best_d):
             best, best_d = v, d
     if best:
-        return best, f"Р: Нечёткий поиск по фразам"
+        return best, "Р: Нечёткий поиск по фразам"
     return None, None
 
 def step_split(target_word, lang="ru"):
-    """М: сложное слово из двух известных."""
     if len(target_word) < 6:
         return None, None
     known = KNOWN_WORDS[lang]
@@ -943,7 +1114,6 @@ def step_split(target_word, lang="ru"):
     return None, None
 
 def step_align_general(target_word, lang="ru"):
-    """Ф: пропорциональное выравнивание."""
     votes = Counter()
     for block in LINE_BLOCKS:
         src_lines = block["ru"] if lang == "ru" else block["en"]
@@ -963,7 +1133,6 @@ def step_align_general(target_word, lang="ru"):
     return None, None
 
 def step_context_vote(target_word, lang="ru"):
-    """Х: голосование по контексту."""
     votes = Counter()
     for block in LINE_BLOCKS:
         src_lines = block["ru"] if lang == "ru" else block["en"]
@@ -992,13 +1161,13 @@ def step_context_vote(target_word, lang="ru"):
 
 CORE_STEPS = [step_a, step_v, step_g, step_d, step_ngram]
 FULL_STEPS = CORE_STEPS + [
+    step_conjugate,       # Ч — грамматическое спряжение (выше угадываний!)
     step_variants,        # Н
     step_double_letter,   # Ц
     step_prefix,          # О
     step_en_endings,      # П
     step_translit,        # Т
     step_root,            # И
-    step_conjugate,       # Ч — грамматическое спряжение
     step_partial_dict,    # У
     step_split,           # М
     step_typo,            # К
@@ -1041,6 +1210,7 @@ def translate_logic(query, gender=None):
     lang = detect_lang(raw)
     other_lang = "en" if lang == "ru" else "ru"
 
+    # Целая фраза в словаре
     for try_lang in (lang, other_lang):
         res, src = step_a(raw, try_lang)
         if res:
@@ -1053,6 +1223,37 @@ def translate_logic(query, gender=None):
             return out
 
     words = q_clean.split()
+
+    # Русская фраза из нескольких слов — грамматика предложений
+    if lang == "ru" and len(words) > 1:
+        final_words, sources_used = translate_ru_sentence(words)
+        result_text = apply_grammar(" ".join(final_words))
+        result_text, gform = apply_gender(result_text, gender)
+
+        warning = None
+        corrected = None
+        fixes = []
+        for s in sources_used:
+            m = re.search(r"(\S+)\s*→\s*(\S+)", s)
+            if m:
+                fixes.append(f"{m.group(1)} → {m.group(2)}")
+        if fixes:
+            corrected = ", ".join(fixes)
+            warning = "В слове найдена опечатка или корень — переведено по исправленному варианту."
+        elif sources_used == {"Не найдено"}:
+            warning = "Перевод не найден."
+
+        out = {
+            "translation": clean_translation(result_text),
+            "source": " + ".join(sorted(sources_used)),
+            "warning": warning,
+            "corrected": corrected,
+        }
+        if gform:
+            out["gender_applied"] = gform
+        return out
+
+    # Английская фраза / разложение по фразам
     if len(words) > 1:
         for try_lang in (lang, other_lang):
             res, src = step_b(q_clean, try_lang)
@@ -1065,6 +1266,7 @@ def translate_logic(query, gender=None):
                     out["gender_applied"] = gform
                 return out
 
+    # Пословно
     final_words = []
     sources_used = set()
 
@@ -1136,12 +1338,17 @@ def debug():
     return jsonify({
         "IS_LOADED": IS_LOADED,
         "грамматика_загружена": GRAMMAR_LOADED,
-        "правил_грамматики": len(GRAMMAR_RULES),
         "спряжение_лиц": {
             f"{p} л.": {"окончания": list(e), "буква": l}
             for p, (e, l) in GRAMMAR_CONJ.items()
         },
         "суффиксы_инфинитива": GRAMMAR_INF_SUFFIXES,
+        "мнч_без_подлежащего": GRAMMAR_PLURAL_NOSUBJ,
+        "прошедшее": {f"{k[0]}/{k[1]}": v for k, v in GRAMMAR_PAST.items()},
+        "будущее": {f"{k[0]}/{k[1]}": v for k, v in GRAMMAR_FUT.items()},
+        "отрицание": GRAMMAR_NEG,
+        "связка": GRAMMAR_COPULA,
+        "отброшено_мусора": TRASH_SKIPPED,
         "блоков_корпуса": len(LINE_BLOCKS),
         "словарь_фраз_ru": len(PHRASE_DICT),
         "словарь_слов_ru": len(STRICT_DICT),
