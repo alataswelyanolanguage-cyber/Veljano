@@ -462,3 +462,16 @@ Engl: To give
 ru: довать 
 Vel: ïblejghwo
 Engl: To give
+
+69)
+ru: берёшь
+Vel: Ïblejghwu së
+Engl: You take
+70) 
+ru: берёт
+Vel: Ïblejghwe
+Engl: takes
+71)
+ru: беру
+Vel: ïblejghwï
+Engl: I take
