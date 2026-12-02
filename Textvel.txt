@@ -438,3 +438,7 @@ Engl:
 ru: Фашизм 
 Vel: Мы не предоставляем перевод для отдельных слов этой категории
 Engl: 
+64) 
+ru: пишу, пишешь, пишет, писал, ты писал, я писал, ручка, карандаш, растрескавшейся, на земле
+Vel: kulliwï, kulliwu, kulliwe, kulliwen, tü kulliwun, Ï kulliwïn, kullï, arkullï, treskwa, ön jugjölö
+Engl: I’m writing, you’re writing, he’s writing, I wrote, you wrote, I wrote, pen, pencil, cracked, on the ground.
